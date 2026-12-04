@@ -178,6 +178,8 @@ TYPES: BEGIN OF ty_hdr,
          lifnr   TYPE lfa1-lifnr,
          amount  TYPE decfloat34,
          amount1 TYPE decfloat34,
+         landed  TYPE decfloat34,
+         ztag1   TYPE i,
        END OF ty_rank,
 
        BEGIN OF ty_vend_group,
@@ -894,7 +896,7 @@ FORM get_data.
     gs_frt-po_action = '@0S@ View Breakdown'.
 
     gs_lnd-matnr     = ls_data1-matnr.
-    gs_lnd-maktx     = 'Landed Cost'.
+    gs_lnd-maktx     = 'Landed Price'.
     gs_lnd-quat      = 'Landed:'.
     gs_lnd-ebelp     = ls_data1-ebelp.
     gs_lnd-color     = 'C500'.
@@ -985,7 +987,8 @@ FORM get_data.
             lv_calc_upr TYPE decfloat34,
             lv_b_upr    TYPE decfloat34,
             lv_b_tot    TYPE decfloat34,
-            lv_frt_inr  TYPE decfloat34 VALUE 0.
+            lv_frt_inr  TYPE decfloat34.
+      CLEAR lv_frt_inr.
 
       lv_b_upr = CONV decfloat34( ls_data-netpr ) /
                  COND decfloat34( WHEN lv_peinh > 0 THEN lv_peinh ELSE 1 ).
@@ -1018,31 +1021,28 @@ FORM get_data.
             lv_crule = lt_t685a_info[ kschl = ls_q_c-kschl ]-krech.
           ENDIF.
 
-          IF ls_q_c-waers = 'INR'.
-            IF lv_crule = 'B' AND ls_q_c-kbetr <> 0.
-              lv_cond_inr = CONV decfloat34( ls_q_c-kbetr ).
-            ELSEIF lv_crule = 'C' AND ls_q_c-kbetr <> 0.
-              DATA(lv_kpein_val) = COND decfloat34( WHEN ls_q_c-kpein > 0 THEN ls_q_c-kpein ELSE 1 ).
-              lv_cond_inr = ( CONV decfloat34( ls_q_c-kbetr ) * CONV decfloat34( lv_item_qty ) ) / lv_kpein_val.
-            ELSEIF ls_q_c-kwert <> 0.
-              lv_cond_inr = CONV decfloat34( ls_q_c-kwert ).
-              IF ls_q_c-waerk = 'USD' AND ls_data-wkurs > 0.
+          " PRCD_ELEMENTS-KWERT holds the exact SAP-calculated item value (handles FRB1, FRA1 %, discounts, etc.)
+          IF ls_q_c-kwert <> 0.
+            lv_cond_inr = CONV decfloat34( ls_q_c-kwert ).
+            IF ls_q_c-waerk IS NOT INITIAL AND ls_q_c-waerk <> 'INR'.
+              IF ls_q_c-kkurs > 0.
+                lv_cond_inr = lv_cond_inr * CONV decfloat34( ls_q_c-kkurs ).
+              ELSEIF ls_data-wkurs > 0.
                 lv_cond_inr = lv_cond_inr * CONV decfloat34( ls_data-wkurs ).
               ENDIF.
-            ELSE.
-              lv_cond_inr = CONV decfloat34( ls_q_c-kbetr ).
+            ELSEIF ls_q_c-waerk IS INITIAL AND ls_data-waers <> 'INR' AND ls_data-wkurs > 0.
+              lv_cond_inr = lv_cond_inr * CONV decfloat34( ls_data-wkurs ).
             ENDIF.
-          ELSE.
-            IF ls_q_c-kwert <> 0.
-              lv_cond_inr = CONV decfloat34( ls_q_c-kwert ).
-              IF ( ls_q_c-waerk = 'USD' OR ls_data-waers = 'USD' ) AND ls_data-wkurs > 0.
-                lv_cond_inr = lv_cond_inr * CONV decfloat34( ls_data-wkurs ).
-              ENDIF.
-            ELSEIF ls_q_c-kbetr <> 0.
-              lv_cond_inr = CONV decfloat34( ls_q_c-kbetr ).
-              IF ( ls_q_c-waers = 'USD' OR ls_data-waers = 'USD' ) AND ls_data-wkurs > 0.
-                lv_cond_inr = lv_cond_inr * CONV decfloat34( ls_data-wkurs ).
-              ENDIF.
+          ELSEIF lv_crule = 'C' AND ls_q_c-kbetr <> 0.
+            DATA(lv_kpein_val) = COND decfloat34( WHEN ls_q_c-kpein > 0 THEN ls_q_c-kpein ELSE 1 ).
+            lv_cond_inr = ( CONV decfloat34( ls_q_c-kbetr ) * CONV decfloat34( lv_item_qty ) ) / lv_kpein_val.
+            IF ls_q_c-waers IS NOT INITIAL AND ls_q_c-waers <> 'INR' AND ls_data-wkurs > 0.
+              lv_cond_inr = lv_cond_inr * CONV decfloat34( ls_data-wkurs ).
+            ENDIF.
+          ELSEIF lv_crule <> 'A' AND ls_q_c-kbetr <> 0.
+            lv_cond_inr = CONV decfloat34( ls_q_c-kbetr ).
+            IF ls_q_c-waers IS NOT INITIAL AND ls_q_c-waers <> 'INR' AND ls_data-wkurs > 0.
+              lv_cond_inr = lv_cond_inr * CONV decfloat34( ls_data-wkurs ).
             ENDIF.
           ENDIF.
 
@@ -1082,36 +1082,44 @@ FORM get_data.
           ENDIF.
         ENDLOOP.
 
-        " Header freight distributed to item
+        " Header freight distributed to item ONLY if not already distributed to item rows in PRCD_ELEMENTS
         DATA: lv_hdr_frt TYPE decfloat34 VALUE 0.
+        CLEAR lv_hdr_frt.
         LOOP AT lt_q_conds INTO ls_q_c
           WHERE knumv = ls_data-knumv AND ( kposn = '000000' OR kposn = '00000' ) AND kschl IN lr_freight_conds.
+          " If header condition rate/amount (KBETR) is 0, it was removed/zeroed in ME47 (ignore stale header KWERT)
+          IF ls_q_c-kbetr = 0.
+            CONTINUE.
+          ENDIF.
+          DATA(lv_has_item_dist) = abap_false.
+          LOOP AT lt_q_conds TRANSPORTING NO FIELDS
+            WHERE knumv = ls_data-knumv AND kschl = ls_q_c-kschl
+              AND kposn <> '000000' AND kposn <> '00000'.
+            lv_has_item_dist = abap_true.
+            EXIT.
+          ENDLOOP.
+          IF lv_has_item_dist = abap_true.
+            CONTINUE.
+          ENDIF.
+
           DATA: lv_hcond_inr TYPE decfloat34 VALUE 0.
-          IF ls_q_c-waers = 'INR'.
-            IF ls_q_c-kbetr <> 0.
-              lv_hcond_inr = CONV decfloat34( ls_q_c-kbetr ).
-            ELSEIF ls_q_c-kwert <> 0.
-              lv_hcond_inr = CONV decfloat34( ls_q_c-kwert ).
-              IF ls_q_c-waerk = 'USD' AND ls_data-wkurs > 0.
-                lv_hcond_inr = lv_hcond_inr * CONV decfloat34( ls_data-wkurs ).
-              ENDIF.
+          CLEAR lv_hcond_inr.
+          IF ls_q_c-kwert <> 0.
+            lv_hcond_inr = CONV decfloat34( ls_q_c-kwert ).
+            IF ls_q_c-waerk IS NOT INITIAL AND ls_q_c-waerk <> 'INR' AND ls_data-wkurs > 0.
+              lv_hcond_inr = lv_hcond_inr * CONV decfloat34( ls_data-wkurs ).
+            ELSEIF ls_q_c-waerk IS INITIAL AND ls_data-waers <> 'INR' AND ls_data-wkurs > 0.
+              lv_hcond_inr = lv_hcond_inr * CONV decfloat34( ls_data-wkurs ).
             ENDIF.
-          ELSE.
-            IF ls_q_c-kwert <> 0.
-              lv_hcond_inr = CONV decfloat34( ls_q_c-kwert ).
-              IF ( ls_q_c-waerk = 'USD' OR ls_data-waers = 'USD' ) AND ls_data-wkurs > 0.
-                lv_hcond_inr = lv_hcond_inr * CONV decfloat34( ls_data-wkurs ).
-              ENDIF.
-            ELSEIF ls_q_c-kbetr <> 0.
-              lv_hcond_inr = CONV decfloat34( ls_q_c-kbetr ).
-              IF ( ls_q_c-waers = 'USD' OR ls_data-waers = 'USD' ) AND ls_data-wkurs > 0.
-                lv_hcond_inr = lv_hcond_inr * CONV decfloat34( ls_data-wkurs ).
-              ENDIF.
+          ELSEIF ls_q_c-krech <> 'A' AND ls_q_c-kbetr <> 0.
+            lv_hcond_inr = CONV decfloat34( ls_q_c-kbetr ).
+            IF ls_q_c-waers IS NOT INITIAL AND ls_q_c-waers <> 'INR' AND ls_data-wkurs > 0.
+              lv_hcond_inr = lv_hcond_inr * CONV decfloat34( ls_data-wkurs ).
             ENDIF.
           ENDIF.
           lv_hdr_frt = lv_hdr_frt + lv_hcond_inr.
         ENDLOOP.
-        IF lv_hdr_frt > 0.
+        IF lv_hdr_frt <> 0.
           DATA: lv_q_icnt TYPE i VALUE 0.
           LOOP AT it_data TRANSPORTING NO FIELDS WHERE ebeln = ls_data-ebeln AND netpr > 0.
             lv_q_icnt = lv_q_icnt + 1.
@@ -1142,50 +1150,53 @@ FORM get_data.
       ENDIF.
 
       " Line-level item amount is strictly Basic Amount (Price * Quantity)
-      lv_val = |{ lv_b_tot STYLE = SIMPLE }|.
-      DATA(lv_frt_s) = |{ lv_frt_inr STYLE = SIMPLE }|.
+      lv_val = |{ lv_b_tot DECIMALS = 2 }|.
+      DATA(lv_frt_s) = |{ lv_frt_inr DECIMALS = 2 }|.
       DATA(lv_lnd_val) = lv_b_tot + lv_frt_inr.
-      DATA(lv_lnd_s) = |{ lv_lnd_val STYLE = SIMPLE }|.
+      DATA(lv_lnd_upr) = lv_lnd_val / CONV decfloat34( COND ekpo-menge( WHEN lv_qty > 0 THEN lv_qty ELSE lv_item_qty ) ).
+      DATA(lv_lnd_s) = |{ lv_lnd_upr DECIMALS = 2 }|.
 
       CLEAR ls_rank.
       ls_rank-lifnr   = ls_data-lifnr.
-      ls_rank-amount  = lv_b_tot.
-      ls_rank-amount1 = lv_b_upr.
+      ls_rank-amount  = round( val = lv_b_tot dec = 2 ).
+      ls_rank-amount1 = round( val = lv_b_upr dec = 2 ).
+      ls_rank-landed  = round( val = lv_lnd_val dec = 2 ).
+      ls_rank-ztag1   = CONV i( VALUE #( gt_hdr[ lifnr = ls_data-lifnr ]-ztag1 OPTIONAL ) ).
       APPEND ls_rank TO lt_rank.
 
       IF lines( gt_hdr ) >= 1 AND ls_data-ebeln = gt_hdr[ 1 ]-ebeln.
         gs_val-quat1 = lv_val.
-        gs_pkg-quat1 = |{ lv_b_upr STYLE = SIMPLE }|.
+        gs_pkg-quat1 = |{ lv_b_upr DECIMALS = 2 }|.
         gs_frt-quat1 = lv_frt_s.
         gs_lnd-quat1 = lv_lnd_s.
       ELSEIF lines( gt_hdr ) >= 2 AND ls_data-ebeln = gt_hdr[ 2 ]-ebeln.
         gs_val-quat2 = lv_val.
-        gs_pkg-quat2 = |{ lv_b_upr STYLE = SIMPLE }|.
+        gs_pkg-quat2 = |{ lv_b_upr DECIMALS = 2 }|.
         gs_frt-quat2 = lv_frt_s.
         gs_lnd-quat2 = lv_lnd_s.
       ELSEIF lines( gt_hdr ) >= 3 AND ls_data-ebeln = gt_hdr[ 3 ]-ebeln.
         gs_val-quat3 = lv_val.
-        gs_pkg-quat3 = |{ lv_b_upr STYLE = SIMPLE }|.
+        gs_pkg-quat3 = |{ lv_b_upr DECIMALS = 2 }|.
         gs_frt-quat3 = lv_frt_s.
         gs_lnd-quat3 = lv_lnd_s.
       ELSEIF lines( gt_hdr ) >= 4 AND ls_data-ebeln = gt_hdr[ 4 ]-ebeln.
         gs_val-quat4 = lv_val.
-        gs_pkg-quat4 = |{ lv_b_upr STYLE = SIMPLE }|.
+        gs_pkg-quat4 = |{ lv_b_upr DECIMALS = 2 }|.
         gs_frt-quat4 = lv_frt_s.
         gs_lnd-quat4 = lv_lnd_s.
       ELSEIF lines( gt_hdr ) >= 5 AND ls_data-ebeln = gt_hdr[ 5 ]-ebeln.
         gs_val-quat5 = lv_val.
-        gs_pkg-quat5 = |{ lv_b_upr STYLE = SIMPLE }|.
+        gs_pkg-quat5 = |{ lv_b_upr DECIMALS = 2 }|.
         gs_frt-quat5 = lv_frt_s.
         gs_lnd-quat5 = lv_lnd_s.
       ELSEIF lines( gt_hdr ) >= 6 AND ls_data-ebeln = gt_hdr[ 6 ]-ebeln.
         gs_val-quat6 = lv_val.
-        gs_pkg-quat6 = |{ lv_b_upr STYLE = SIMPLE }|.
+        gs_pkg-quat6 = |{ lv_b_upr DECIMALS = 2 }|.
         gs_frt-quat6 = lv_frt_s.
         gs_lnd-quat6 = lv_lnd_s.
       ELSEIF lines( gt_hdr ) >= 7 AND ls_data-ebeln = gt_hdr[ 7 ]-ebeln.
         gs_val-quat7 = lv_val.
-        gs_pkg-quat7 = |{ lv_b_upr STYLE = SIMPLE }|.
+        gs_pkg-quat7 = |{ lv_b_upr DECIMALS = 2 }|.
         gs_frt-quat7 = lv_frt_s.
         gs_lnd-quat7 = lv_lnd_s.
       ENDIF.
@@ -1220,13 +1231,14 @@ FORM get_data.
 
     IF lv_prc_cnt > 0.
       lv_mean = lv_val_sum / lv_prc_cnt.
-      gs_val-mean = |{ lv_mean STYLE = SIMPLE }|.
+      gs_val-mean = |{ lv_mean DECIMALS = 2 }|.
       lv_mean = lv_pkg_sum / lv_prc_cnt.
-      gs_pkg-mean = |{ lv_mean STYLE = SIMPLE }|.
+      gs_pkg-mean = |{ lv_mean DECIMALS = 2 }|.
       lv_mean = lv_frt_sum / lv_prc_cnt.
-      gs_frt-mean = |{ lv_mean STYLE = SIMPLE }|.
-      lv_mean = ( lv_val_sum + lv_frt_sum ) / lv_prc_cnt.
-      gs_lnd-mean = |{ lv_mean STYLE = SIMPLE }|.
+      gs_frt-mean = |{ lv_mean DECIMALS = 2 }|.
+      DATA(lv_lnd_qty_m) = CONV decfloat34( COND ekpo-menge( WHEN lv_qty > 0 THEN lv_qty ELSE 1 ) ).
+      lv_mean = ( ( lv_val_sum + lv_frt_sum ) / lv_lnd_qty_m ) / lv_prc_cnt.
+      gs_lnd-mean = |{ lv_mean DECIMALS = 2 }|.
     ELSE.
       gs_val-mean = 'No Price'.
       gs_pkg-mean = 'No Price'.
@@ -1234,8 +1246,8 @@ FORM get_data.
       gs_lnd-mean = 'No Price'.
     ENDIF.
 
-    " Determine Ranks & L1 Minimum Winner
-    SORT lt_rank BY amount ASCENDING.
+    " Determine Ranks & L1 Minimum Winner (lowest landed; tie-break by highest payment days)
+    SORT lt_rank BY landed ASCENDING ztag1 DESCENDING.
     DATA: ls_item_ref TYPE ty_item_ref.
     CLEAR ls_item_ref.
     ls_item_ref-matnr     = ls_data1-matnr.
@@ -1271,9 +1283,10 @@ FORM get_data.
         IF sy-subrc = 0.
           ls_item_ref-l1_freight     = ls_l1_rfq_chk-freight.
           ls_item_ref-l1_frt_details = ls_l1_rfq_chk-frt_details.
-          gs_frt-minimum             = |{ ls_l1_rfq_chk-freight STYLE = SIMPLE }|.
-          DATA(lv_l1_lnd_alv)        = ls_top_r-amount + ls_l1_rfq_chk-freight.
-          gs_lnd-minimum             = |{ lv_l1_lnd_alv STYLE = SIMPLE }|.
+          gs_frt-minimum             = |{ ls_l1_rfq_chk-freight DECIMALS = 2 }|.
+          DATA(lv_l1_lnd_alv)        = ( ls_top_r-amount + ls_l1_rfq_chk-freight ) /
+                                       CONV decfloat34( COND ekpo-menge( WHEN lv_qty > 0 THEN lv_qty ELSE 1 ) ).
+          gs_lnd-minimum             = |{ lv_l1_lnd_alv DECIMALS = 2 }|.
         ENDIF.
       ENDIF.
     ENDIF.
@@ -1336,8 +1349,8 @@ FORM get_data.
       lv_rank = 1.
       LOOP AT lt_rank INTO ls_rank.
         IF lv_rank = 1.
-          gs_val-minimum = |{ ls_rank-amount STYLE = SIMPLE }|.
-          gs_pkg-minimum = |{ ls_rank-amount1 STYLE = SIMPLE }|.
+          gs_val-minimum = |{ ls_rank-amount DECIMALS = 2 }|.
+          gs_pkg-minimum = |{ ls_rank-amount1 DECIMALS = 2 }|.
           CLEAR lv_win_col.
           IF lines( gt_hdr ) >= 1 AND ls_rank-lifnr = gt_hdr[ 1 ]-lifnr.
             lv_win_col = 'QUAT1'.
@@ -1498,9 +1511,9 @@ FORM get_data.
           lv_str_tot TYPE string.
 
     IF lv_has_q_prc = abap_true.
-      lv_str_mat = |{ lv_v_mat STYLE = SIMPLE }|.
-      lv_str_frt = |{ lv_v_frt STYLE = SIMPLE }|.
-      lv_str_tot = |{ lv_v_tot STYLE = SIMPLE }|.
+      lv_str_mat = |{ lv_v_mat DECIMALS = 2 }|.
+      lv_str_frt = |{ lv_v_frt DECIMALS = 2 }|.
+      lv_str_tot = |{ lv_v_tot DECIMALS = 2 }|.
     ELSE.
       lv_str_mat = 'No Price'.
       lv_str_frt = 'No Price'.
@@ -1568,9 +1581,9 @@ FORM get_data.
   ENDDO.
 
   IF lv_m_cnt > 0.
-    ls_item_tot-mean = |{ ( lv_m_mat_sum / lv_m_cnt ) STYLE = SIMPLE }|.
-    ls_frt_tot-mean  = |{ ( lv_m_frt_sum / lv_m_cnt ) STYLE = SIMPLE }|.
-    ls_total-mean    = |{ ( lv_m_tot_sum / lv_m_cnt ) STYLE = SIMPLE }|.
+    ls_item_tot-mean = |{ ( lv_m_mat_sum / lv_m_cnt ) DECIMALS = 2 }|.
+    ls_frt_tot-mean  = |{ ( lv_m_frt_sum / lv_m_cnt ) DECIMALS = 2 }|.
+    ls_total-mean    = |{ ( lv_m_tot_sum / lv_m_cnt ) DECIMALS = 2 }|.
   ELSE.
     ls_item_tot-mean = 'No Price'.
     ls_frt_tot-mean  = 'No Price'.
@@ -1588,9 +1601,9 @@ FORM get_data.
     lv_l1_m_tot = lv_l1_m_tot + ( ls_ir_alv-l1_tot_amt + ls_ir_alv-l1_freight ).
   ENDLOOP.
   IF lv_l1_m_tot > 0.
-    ls_item_tot-minimum = |{ lv_l1_m_mat STYLE = SIMPLE }|.
-    ls_frt_tot-minimum  = |{ lv_l1_m_frt STYLE = SIMPLE }|.
-    ls_total-minimum    = |{ lv_l1_m_tot STYLE = SIMPLE }|.
+    ls_item_tot-minimum = |{ lv_l1_m_mat DECIMALS = 2 }|.
+    ls_frt_tot-minimum  = |{ lv_l1_m_frt DECIMALS = 2 }|.
+    ls_total-minimum    = |{ lv_l1_m_tot DECIMALS = 2 }|.
   ELSE.
     ls_item_tot-minimum = 'No Price'.
     ls_frt_tot-minimum  = 'No Price'.
@@ -4318,6 +4331,7 @@ FORM render_html.
            lifnr    TYPE ekko-lifnr,
            b_amount TYPE decfloat34,
            landed   TYPE decfloat34,
+           ztag1    TYPE i,
            rank     TYPE i,
          END OF ty_temp_rank.
   DATA: lt_tranks TYPE STANDARD TABLE OF ty_temp_rank WITH DEFAULT KEY,
@@ -4341,10 +4355,11 @@ FORM render_html.
       IF ls_q-waers = 'USD' AND ls_q-wkurs > 0.
         lv_amt = lv_amt * CONV decfloat34( ls_q-wkurs ).
       ENDIF.
-      DATA(lv_lnd) = lv_amt + ls_q-freight.
-      APPEND VALUE #( lifnr = ls_q-lifnr b_amount = lv_amt landed = lv_lnd ) TO lt_tranks.
+      DATA(lv_lnd) = round( val = lv_amt + ls_q-freight dec = 2 ).
+      DATA(lv_q_ztag1) = CONV i( VALUE #( gt_hdr[ lifnr = ls_q-lifnr ]-ztag1 OPTIONAL ) ).
+      APPEND VALUE #( lifnr = ls_q-lifnr b_amount = lv_amt landed = lv_lnd ztag1 = lv_q_ztag1 ) TO lt_tranks.
     ENDLOOP.
-    SORT lt_tranks BY landed ASCENDING.
+    SORT lt_tranks BY landed ASCENDING ztag1 DESCENDING.
     DATA(lv_curr_rank) = 1.
     LOOP AT lt_tranks ASSIGNING FIELD-SYMBOL(<fs_tr>).
       <fs_tr>-rank = lv_curr_rank.
@@ -4604,11 +4619,10 @@ FORM render_html.
         CLEAR: lv_q_frt_html, lv_fmt_q_frt, lv_fmt_landed, lv_fmt_lnd_upr.
         IF ls_qitem-freight > 0.
           PERFORM format_inr USING ls_qitem-freight CHANGING lv_fmt_q_frt.
-          DATA(lv_det_txt) = COND string( WHEN ls_qitem-frt_details IS NOT INITIAL THEN | ({ ls_qitem-frt_details })| ELSE '' ).
           lv_q_frt_html =
             |<div style="margin-top: 2px;">| &&
             |  <a href="SAPEVENT:SHOW_ITEM_FREIGHT?item={ ls_item-ebelp }" class="frt-link-pill"| &&
-            |     title="Click to view freight conditions breakdown for this item">+&#8377;{ lv_fmt_q_frt } Delivery{ lv_det_txt } &#128269;</a>| &&
+            |     title="Click to view freight conditions breakdown for this item">+&#8377;{ lv_fmt_q_frt } Delivery &#128269;</a>| &&
             |</div>|.
         ELSE.
           lv_q_frt_html =
@@ -4634,8 +4648,8 @@ FORM render_html.
           |  <div class="quote-unit">Rate: &#8377;{ lv_fmt_upr } / { ls_item-meins }</div>| &&
           lv_q_frt_html &&
           |  <div style="font-size: 10.5px; font-weight: 700; color: #0f172a; margin-top: 2px; padding-top: 2px; border-top: 1px dashed #cbd5e1;"| &&
-          |       title="Landed Cost Price = Basic (&#8377;{ lv_fmt_tot }) + Delivery (&#8377;{ COND string( WHEN lv_fmt_q_frt IS NOT INITIAL THEN lv_fmt_q_frt ELSE '0.00' ) })">| &&
-          |    Landed: &#8377;{ lv_fmt_landed } <span style="font-weight: 500; font-size: 9.5px; color: #475569;">(&#8377;{ lv_fmt_lnd_upr }/{ ls_item-meins })</span>| &&
+          |       title="Landed Price per { ls_item-meins } = (Basic + Delivery) / Qty">| &&
+          |    Landed Price: &#8377;{ lv_fmt_lnd_upr } / { ls_item-meins }| &&
           |  </div>| &&
           |  <div style="margin-top: 4px;">{ lv_pill_action }</div>| &&
           '</td>'.
@@ -4679,11 +4693,10 @@ FORM render_html.
     ENDIF.
     IF ls_item-l1_freight > 0.
       PERFORM format_inr USING ls_item-l1_freight CHANGING lv_fmt_l1_frt.
-      DATA(lv_l1_det) = COND string( WHEN ls_item-l1_frt_details IS NOT INITIAL THEN | ({ ls_item-l1_frt_details })| ELSE '' ).
       lv_l1_frt_html =
         |<div style="font-size: 10px; color: #047857; font-weight: 600;">| &&
         |  <a href="SAPEVENT:SHOW_ITEM_FREIGHT?item={ ls_item-ebelp }" style="color: #047857; text-decoration: none;"| &&
-        |     title="Click to view freight conditions breakdown">+&#8377;{ lv_fmt_l1_frt } Delivery{ lv_l1_det } &#128269;</a>| &&
+        |     title="Click to view freight conditions breakdown">+&#8377;{ lv_fmt_l1_frt } Delivery &#128269;</a>| &&
         |</div>|.
     ELSE.
       lv_l1_frt_html = '<div style="font-size: 10px; color: #94a3b8; font-style: italic;">Delivery: &#8212;</div>'.
@@ -4708,7 +4721,7 @@ FORM render_html.
       |  <div class="quote-unit">Rate: &#8377;{ lv_fmt_l1_upr } / { ls_item-meins }</div>| &&
       lv_l1_frt_html &&
       |  <div style="font-size: 10.5px; font-weight: 700; color: #065f46; margin-top: 2px; padding-top: 2px; border-top: 1px dashed #86efac;">| &&
-      |    Landed: &#8377;{ lv_fmt_l1_landed } <span style="font-weight: 500; font-size: 9.5px; color: #047857;">(&#8377;{ lv_fmt_l1_lnd_upr }/{ ls_item-meins })</span>| &&
+      |    Landed Price: &#8377;{ lv_fmt_l1_lnd_upr } / { ls_item-meins }| &&
       |  </div>| &&
       '</td>'.
 
@@ -4728,11 +4741,10 @@ FORM render_html.
       PERFORM format_inr USING ls_item-sel_upr_amt CHANGING lv_fmt_s_upr.
       IF ls_item-sel_freight > 0.
         PERFORM format_inr USING ls_item-sel_freight CHANGING lv_fmt_s_frt.
-        DATA(lv_s_det) = COND string( WHEN ls_item-sel_frt_details IS NOT INITIAL THEN | ({ ls_item-sel_frt_details })| ELSE '' ).
         lv_s_frt_html =
           |<div style="font-size: 10px; color: #1e40af; font-weight: 600;">| &&
           |  <a href="SAPEVENT:SHOW_ITEM_FREIGHT?item={ ls_item-ebelp }" style="color: #1e40af; text-decoration: none;"| &&
-          |     title="Click to view freight conditions breakdown">+&#8377;{ lv_fmt_s_frt } Delivery{ lv_s_det } &#128269;</a>| &&
+          |     title="Click to view freight conditions breakdown">+&#8377;{ lv_fmt_s_frt } Delivery &#128269;</a>| &&
           |</div>|.
       ELSE.
         lv_s_frt_html = '<div style="font-size: 10px; color: #94a3b8; font-style: italic;">Delivery: &#8212;</div>'.
@@ -4744,7 +4756,7 @@ FORM render_html.
       PERFORM format_inr USING lv_sel_lnd_upr CHANGING lv_fmt_s_lnd_upr.
       lv_s_frt_html = lv_s_frt_html &&
         |<div style="font-size: 10.5px; font-weight: 700; color: #1e3a8a; margin-top: 2px; padding-top: 2px; border-top: 1px dashed #93c5fd;">| &&
-        |  Landed: &#8377;{ lv_fmt_s_landed } <span style="font-weight: 500; font-size: 9.5px; color: #1e40af;">(&#8377;{ lv_fmt_s_lnd_upr }/{ ls_item-meins })</span>| &&
+        |  Landed Price: &#8377;{ lv_fmt_s_lnd_upr } / { ls_item-meins }| &&
         |</div>|.
 
       IF ls_item-sel_lifnr = ls_item-l1_lifnr.
@@ -6319,14 +6331,13 @@ FORM format_inr USING    pv_val TYPE any
     CONDENSE lv_str_val.
   ENDIF.
 
-  " If exponential scientific notation like 1.23E+04, expand via decfloat34 STYLE = SIMPLE
-  IF lv_str_val CS 'E'.
-    TRY.
-        DATA(lv_df) = CONV decfloat34( lv_str_val ).
-        lv_str_val = |{ lv_df STYLE = SIMPLE }|.
-      CATCH cx_root.
-    ENDTRY.
-  ENDIF.
+  " Round to strictly 2 decimal places
+  TRY.
+      DATA(lv_df_num) = CONV decfloat34( lv_str_val ).
+      lv_df_num = round( val = lv_df_num dec = 2 ).
+      lv_str_val = |{ lv_df_num STYLE = SIMPLE }|.
+    CATCH cx_root.
+  ENDTRY.
 
   SPLIT lv_str_val AT '.' INTO lv_int lv_dec.
 
@@ -6336,11 +6347,13 @@ FORM format_inr USING    pv_val TYPE any
     lv_int = '0'.
   ENDIF.
 
-  " Preserve actual decimal digits with minimum 2 decimals (.00), never round
+  " Enforce strictly 2 decimal digits (.00)
   IF lv_dec IS INITIAL.
     lv_dec = '00'.
   ELSEIF strlen( lv_dec ) = 1.
     lv_dec = lv_dec && '0'.
+  ELSEIF strlen( lv_dec ) > 2.
+    lv_dec = lv_dec(2).
   ENDIF.
 
   lv_len = strlen( lv_int ).
