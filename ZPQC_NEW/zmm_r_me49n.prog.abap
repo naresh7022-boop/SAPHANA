@@ -246,6 +246,7 @@ DATA: gt_final       TYPE TABLE OF ty_final,
       ls_interest LIKE LINE OF gt_final1,
       gs_val      LIKE LINE OF gt_final,
       gs_frt      LIKE LINE OF gt_final,
+      gs_lnd      LIKE LINE OF gt_final,
       gs_rank     LIKE LINE OF gt_final,
       gs_pkg      LIKE LINE OF gt_final,
       gs_app      LIKE LINE OF gt_final,
@@ -809,7 +810,7 @@ FORM get_data.
     DATA: lv_win_col TYPE slis_fieldname.
     CLEAR: lv_win_col, lt_rank.
     lv_rank = 1.
-    CLEAR: gs_val, gs_frt, gs_rank, gs_pkg, gs_app.
+    CLEAR: gs_val, gs_frt, gs_lnd, gs_rank, gs_pkg, gs_app.
 
     " Separator Row (Yellow C310 line)
     gs_val-color = 'C310'.
@@ -892,6 +893,12 @@ FORM get_data.
     gs_frt-color     = 'C300'.
     gs_frt-po_action = '@0S@ View Breakdown'.
 
+    gs_lnd-matnr     = ls_data1-matnr.
+    gs_lnd-maktx     = 'Landed Cost'.
+    gs_lnd-quat      = 'Landed:'.
+    gs_lnd-ebelp     = ls_data1-ebelp.
+    gs_lnd-color     = 'C500'.
+
     gs_rank-quat     = 'Rank:'.
     gs_rank-ebelp    = ls_data1-ebelp.
 
@@ -908,6 +915,7 @@ FORM get_data.
       gs_val-quat1  = 'No Price'.
       gs_pkg-quat1  = 'No Price'.
       gs_frt-quat1  = 'No Price'.
+      gs_lnd-quat1  = 'No Price'.
       gs_rank-quat1 = 'No Price'.
       gs_app-quat1  = COND #( WHEN lv_found_po IS NOT INITIAL THEN '[PO Done]' ELSE '[ ]' ).
     ENDIF.
@@ -915,6 +923,7 @@ FORM get_data.
       gs_val-quat2  = 'No Price'.
       gs_pkg-quat2  = 'No Price'.
       gs_frt-quat2  = 'No Price'.
+      gs_lnd-quat2  = 'No Price'.
       gs_rank-quat2 = 'No Price'.
       gs_app-quat2  = COND #( WHEN lv_found_po IS NOT INITIAL THEN '[PO Done]' ELSE '[ ]' ).
     ENDIF.
@@ -922,6 +931,7 @@ FORM get_data.
       gs_val-quat3  = 'No Price'.
       gs_pkg-quat3  = 'No Price'.
       gs_frt-quat3  = 'No Price'.
+      gs_lnd-quat3  = 'No Price'.
       gs_rank-quat3 = 'No Price'.
       gs_app-quat3  = COND #( WHEN lv_found_po IS NOT INITIAL THEN '[PO Done]' ELSE '[ ]' ).
     ENDIF.
@@ -929,6 +939,7 @@ FORM get_data.
       gs_val-quat4  = 'No Price'.
       gs_pkg-quat4  = 'No Price'.
       gs_frt-quat4  = 'No Price'.
+      gs_lnd-quat4  = 'No Price'.
       gs_rank-quat4 = 'No Price'.
       gs_app-quat4  = COND #( WHEN lv_found_po IS NOT INITIAL THEN '[PO Done]' ELSE '[ ]' ).
     ENDIF.
@@ -936,6 +947,7 @@ FORM get_data.
       gs_val-quat5  = 'No Price'.
       gs_pkg-quat5  = 'No Price'.
       gs_frt-quat5  = 'No Price'.
+      gs_lnd-quat5  = 'No Price'.
       gs_rank-quat5 = 'No Price'.
       gs_app-quat5  = COND #( WHEN lv_found_po IS NOT INITIAL THEN '[PO Done]' ELSE '[ ]' ).
     ENDIF.
@@ -943,6 +955,7 @@ FORM get_data.
       gs_val-quat6  = 'No Price'.
       gs_pkg-quat6  = 'No Price'.
       gs_frt-quat6  = 'No Price'.
+      gs_lnd-quat6  = 'No Price'.
       gs_rank-quat6 = 'No Price'.
       gs_app-quat6  = COND #( WHEN lv_found_po IS NOT INITIAL THEN '[PO Done]' ELSE '[ ]' ).
     ENDIF.
@@ -950,6 +963,7 @@ FORM get_data.
       gs_val-quat7  = 'No Price'.
       gs_pkg-quat7  = 'No Price'.
       gs_frt-quat7  = 'No Price'.
+      gs_lnd-quat7  = 'No Price'.
       gs_rank-quat7 = 'No Price'.
       gs_app-quat7  = COND #( WHEN lv_found_po IS NOT INITIAL THEN '[PO Done]' ELSE '[ ]' ).
     ENDIF.
@@ -1130,6 +1144,8 @@ FORM get_data.
       " Line-level item amount is strictly Basic Amount (Price * Quantity)
       lv_val = |{ lv_b_tot STYLE = SIMPLE }|.
       DATA(lv_frt_s) = |{ lv_frt_inr STYLE = SIMPLE }|.
+      DATA(lv_lnd_val) = lv_b_tot + lv_frt_inr.
+      DATA(lv_lnd_s) = |{ lv_lnd_val STYLE = SIMPLE }|.
 
       CLEAR ls_rank.
       ls_rank-lifnr   = ls_data-lifnr.
@@ -1141,37 +1157,46 @@ FORM get_data.
         gs_val-quat1 = lv_val.
         gs_pkg-quat1 = |{ lv_b_upr STYLE = SIMPLE }|.
         gs_frt-quat1 = lv_frt_s.
+        gs_lnd-quat1 = lv_lnd_s.
       ELSEIF lines( gt_hdr ) >= 2 AND ls_data-ebeln = gt_hdr[ 2 ]-ebeln.
         gs_val-quat2 = lv_val.
         gs_pkg-quat2 = |{ lv_b_upr STYLE = SIMPLE }|.
         gs_frt-quat2 = lv_frt_s.
+        gs_lnd-quat2 = lv_lnd_s.
       ELSEIF lines( gt_hdr ) >= 3 AND ls_data-ebeln = gt_hdr[ 3 ]-ebeln.
         gs_val-quat3 = lv_val.
         gs_pkg-quat3 = |{ lv_b_upr STYLE = SIMPLE }|.
         gs_frt-quat3 = lv_frt_s.
+        gs_lnd-quat3 = lv_lnd_s.
       ELSEIF lines( gt_hdr ) >= 4 AND ls_data-ebeln = gt_hdr[ 4 ]-ebeln.
         gs_val-quat4 = lv_val.
         gs_pkg-quat4 = |{ lv_b_upr STYLE = SIMPLE }|.
         gs_frt-quat4 = lv_frt_s.
+        gs_lnd-quat4 = lv_lnd_s.
       ELSEIF lines( gt_hdr ) >= 5 AND ls_data-ebeln = gt_hdr[ 5 ]-ebeln.
         gs_val-quat5 = lv_val.
         gs_pkg-quat5 = |{ lv_b_upr STYLE = SIMPLE }|.
         gs_frt-quat5 = lv_frt_s.
+        gs_lnd-quat5 = lv_lnd_s.
       ELSEIF lines( gt_hdr ) >= 6 AND ls_data-ebeln = gt_hdr[ 6 ]-ebeln.
         gs_val-quat6 = lv_val.
         gs_pkg-quat6 = |{ lv_b_upr STYLE = SIMPLE }|.
         gs_frt-quat6 = lv_frt_s.
+        gs_lnd-quat6 = lv_lnd_s.
       ELSEIF lines( gt_hdr ) >= 7 AND ls_data-ebeln = gt_hdr[ 7 ]-ebeln.
         gs_val-quat7 = lv_val.
         gs_pkg-quat7 = |{ lv_b_upr STYLE = SIMPLE }|.
         gs_frt-quat7 = lv_frt_s.
+        gs_lnd-quat7 = lv_lnd_s.
       ENDIF.
     ENDLOOP.
 
     CONDENSE: gs_val-quat1, gs_val-quat2, gs_val-quat3, gs_val-quat4,
               gs_val-quat5, gs_val-quat6, gs_val-quat7,
               gs_frt-quat1, gs_frt-quat2, gs_frt-quat3, gs_frt-quat4,
-              gs_frt-quat5, gs_frt-quat6, gs_frt-quat7.
+              gs_frt-quat5, gs_frt-quat6, gs_frt-quat7,
+              gs_lnd-quat1, gs_lnd-quat2, gs_lnd-quat3, gs_lnd-quat4,
+              gs_lnd-quat5, gs_lnd-quat6, gs_lnd-quat7.
 
     " Calculate Mean only for quotations with price > 0
     DATA: lv_val_sum TYPE decfloat34,
@@ -1200,10 +1225,13 @@ FORM get_data.
       gs_pkg-mean = |{ lv_mean STYLE = SIMPLE }|.
       lv_mean = lv_frt_sum / lv_prc_cnt.
       gs_frt-mean = |{ lv_mean STYLE = SIMPLE }|.
+      lv_mean = ( lv_val_sum + lv_frt_sum ) / lv_prc_cnt.
+      gs_lnd-mean = |{ lv_mean STYLE = SIMPLE }|.
     ELSE.
       gs_val-mean = 'No Price'.
       gs_pkg-mean = 'No Price'.
       gs_frt-mean = 'No Price'.
+      gs_lnd-mean = 'No Price'.
     ENDIF.
 
     " Determine Ranks & L1 Minimum Winner
@@ -1244,6 +1272,8 @@ FORM get_data.
           ls_item_ref-l1_freight     = ls_l1_rfq_chk-freight.
           ls_item_ref-l1_frt_details = ls_l1_rfq_chk-frt_details.
           gs_frt-minimum             = |{ ls_l1_rfq_chk-freight STYLE = SIMPLE }|.
+          DATA(lv_l1_lnd_alv)        = ls_top_r-amount + ls_l1_rfq_chk-freight.
+          gs_lnd-minimum             = |{ lv_l1_lnd_alv STYLE = SIMPLE }|.
         ENDIF.
       ENDIF.
     ENDIF.
@@ -1387,6 +1417,7 @@ FORM get_data.
       gs_val-minimum = 'No Price'.
       gs_pkg-minimum = 'No Price'.
       gs_frt-minimum = 'No Price'.
+      gs_lnd-minimum = 'No Price'.
     ENDIF.
 
     IF ls_item_ref-po_number IS INITIAL AND ls_item_ref-sel_col IS INITIAL.
@@ -1407,6 +1438,7 @@ FORM get_data.
 
     APPEND gs_val  TO gt_final.
     APPEND gs_frt  TO gt_final.
+    APPEND gs_lnd  TO gt_final.
     APPEND gs_rank TO gt_final.
     APPEND gs_pkg  TO gt_final.
     APPEND gs_app  TO gt_final.
@@ -1955,7 +1987,8 @@ FORM user_command USING r_ucomm LIKE sy-ucomm
       ELSE.
         DATA: lv_unsub_cnt_uc TYPE i VALUE 0.
         LOOP AT gt_item_ref INTO DATA(ls_unsub_uc) WHERE po_number IS INITIAL.
-          IF ls_unsub_uc-sel_lifnr IS NOT INITIAL AND ls_unsub_uc-user_pref IS INITIAL.
+          IF ls_unsub_uc-sel_lifnr IS NOT INITIAL
+             AND ( ls_unsub_uc-user_pref IS INITIAL OR ls_unsub_uc-appr_status = 'R' ).
             lv_unsub_cnt_uc = lv_unsub_cnt_uc + 1.
           ENDIF.
         ENDLOOP.
@@ -3583,10 +3616,13 @@ CLASS lcl_html_handler IMPLEMENTATION.
       ENDIF.
     ENDLOOP.
 
-    IF lv_getdata IS INITIAL.
-      lv_getdata = postdata.
-    ELSEIF postdata IS NOT INITIAL.
-      lv_getdata = |{ lv_getdata }&{ postdata }|.
+    IF postdata IS NOT INITIAL.
+      DATA(lv_post_str) = concat_lines_of( table = postdata ).
+      IF lv_getdata IS INITIAL.
+        lv_getdata = lv_post_str.
+      ELSE.
+        lv_getdata = |{ lv_getdata }&{ lv_post_str }|.
+      ENDIF.
     ENDIF.
 
     IF lv_act CS '?'.
@@ -3610,7 +3646,7 @@ CLASS lcl_html_handler IMPLEMENTATION.
     WHILE lv_act CP '/*'.
       SHIFT lv_act BY 1 PLACES.
     ENDWHILE.
-    WHILE strlen( lv_act ) > 0 AND lv_act+strlen( lv_act )-1(1) = '/'.
+    WHILE lv_act CP '*/'.
       DATA(lv_last_idx) = strlen( lv_act ) - 1.
       lv_act = lv_act(lv_last_idx).
     ENDWHILE.
@@ -3656,7 +3692,7 @@ CLASS lcl_browser_handler IMPLEMENTATION.
     WHILE lv_act CP '/*'.
       SHIFT lv_act BY 1 PLACES.
     ENDWHILE.
-    WHILE strlen( lv_act ) > 0 AND lv_act+strlen( lv_act )-1(1) = '/'.
+    WHILE lv_act CP '*/'.
       DATA(lv_last_idx) = strlen( lv_act ) - 1.
       lv_act = lv_act(lv_last_idx).
     ENDWHILE.
@@ -4222,7 +4258,9 @@ FORM render_html.
         '    <div class="rate-box">' &&
         '      <span>Rate:</span>' &&
         |      <input type="number" id="inpRate" value="{ p_rate DECIMALS = 2 }" step="0.25" class="rate-input"| &&
-        |             oninput="onRateInput(this.value);" onchange="onRateInput(this.value);" onkeydown="if(event.key==='Enter'||event.keyCode===13)\{doApplyRate();return false;\}" title="Enter manual interest rate percentage and press Enter or Apply" />| &&
+        |             oninput="onRateInput(this.value);" onchange="onRateInput(this.value);" | &&
+        'onkeydown="if(event.key===''Enter''||event.keyCode===13){doApplyRate();return false;}" ' &&
+        'title="Enter manual interest rate percentage and press Enter or Apply" />' &&
         '      <span>%</span>' &&
         |      <a id="btnApplyRate" href="SAPEVENT:SET_RATE?rate={ p_rate DECIMALS = 2 }" onclick="return applyRate(event);" class="btn-apply" title="Apply interest rate and recalculate">&#10003; Apply</a>| &&
         '      <span id="rateNotice" style="display:none;font-size:10.5px;font-weight:700;color:#047857;background:#d1fae5;padding:2px 8px;border-radius:4px;border:1px solid #a7f3d0;margin-left:4px;"></span>' &&
@@ -4557,9 +4595,13 @@ FORM render_html.
           lv_td_cls = ' class="quote-cell"'.
         ENDIF.
 
-        DATA: lv_q_frt_html TYPE string,
-              lv_fmt_q_frt  TYPE string.
-        CLEAR: lv_q_frt_html, lv_fmt_q_frt.
+        DATA: lv_q_frt_html   TYPE string,
+              lv_fmt_q_frt    TYPE string,
+              lv_item_landed  TYPE decfloat34,
+              lv_landed_upr   TYPE decfloat34,
+              lv_fmt_landed   TYPE string,
+              lv_fmt_lnd_upr  TYPE string.
+        CLEAR: lv_q_frt_html, lv_fmt_q_frt, lv_fmt_landed, lv_fmt_lnd_upr.
         IF ls_qitem-freight > 0.
           PERFORM format_inr USING ls_qitem-freight CHANGING lv_fmt_q_frt.
           DATA(lv_det_txt) = COND string( WHEN ls_qitem-frt_details IS NOT INITIAL THEN | ({ ls_qitem-frt_details })| ELSE '' ).
@@ -4574,6 +4616,15 @@ FORM render_html.
             ' title="Delivery cost not maintained">Delivery: &#8212;</div>'.
         ENDIF.
 
+        lv_item_landed = lv_item_total + ls_qitem-freight.
+        DATA(lv_lnd_q) = COND ekpo-menge( WHEN lv_row_qty > 0 THEN lv_row_qty
+                                          WHEN ls_qitem-ktmng > 0 THEN ls_qitem-ktmng
+                                          WHEN ls_qitem-menge > 0 THEN ls_qitem-menge
+                                          ELSE 1 ).
+        lv_landed_upr = lv_item_landed / CONV decfloat34( lv_lnd_q ).
+        PERFORM format_inr USING lv_item_landed CHANGING lv_fmt_landed.
+        PERFORM format_inr USING lv_landed_upr  CHANGING lv_fmt_lnd_upr.
+
         lv_html = lv_html &&
           |<td{ lv_td_cls }>| &&
           '  <div style="display: flex; justify-content: space-between; align-items: baseline; gap: 4px;">' &&
@@ -4582,6 +4633,10 @@ FORM render_html.
           '  </div>' &&
           |  <div class="quote-unit">Rate: &#8377;{ lv_fmt_upr } / { ls_item-meins }</div>| &&
           lv_q_frt_html &&
+          |  <div style="font-size: 10.5px; font-weight: 700; color: #0f172a; margin-top: 2px; padding-top: 2px; border-top: 1px dashed #cbd5e1;"| &&
+          |       title="Landed Cost Price = Basic (&#8377;{ lv_fmt_tot }) + Delivery (&#8377;{ COND string( WHEN lv_fmt_q_frt IS NOT INITIAL THEN lv_fmt_q_frt ELSE '0.00' ) })">| &&
+          |    Landed: &#8377;{ lv_fmt_landed } <span style="font-weight: 500; font-size: 9.5px; color: #475569;">(&#8377;{ lv_fmt_lnd_upr }/{ ls_item-meins })</span>| &&
+          |  </div>| &&
           |  <div style="margin-top: 4px;">{ lv_pill_action }</div>| &&
           '</td>'.
 
@@ -4609,10 +4664,14 @@ FORM render_html.
     ENDLOOP.
 
     " Dedicated Column 1: System Suggested (L1)
-    DATA: lv_fmt_l1_upr  TYPE string,
-          lv_fmt_l1_frt  TYPE string,
-          lv_l1_frt_html TYPE string.
-    CLEAR: lv_l1_frt_html, lv_fmt_l1_frt.
+    DATA: lv_fmt_l1_upr     TYPE string,
+          lv_fmt_l1_frt     TYPE string,
+          lv_l1_frt_html    TYPE string,
+          lv_l1_landed      TYPE decfloat34,
+          lv_l1_lnd_upr     TYPE decfloat34,
+          lv_fmt_l1_landed  TYPE string,
+          lv_fmt_l1_lnd_upr TYPE string.
+    CLEAR: lv_l1_frt_html, lv_fmt_l1_frt, lv_fmt_l1_landed, lv_fmt_l1_lnd_upr.
     IF ls_item-l1_upr_amt > 0.
       PERFORM format_inr USING ls_item-l1_upr_amt CHANGING lv_fmt_l1_upr.
     ELSE.
@@ -4630,6 +4689,14 @@ FORM render_html.
       lv_l1_frt_html = '<div style="font-size: 10px; color: #94a3b8; font-style: italic;">Delivery: &#8212;</div>'.
     ENDIF.
 
+    lv_l1_landed = ls_item-l1_tot_amt + ls_item-l1_freight.
+    IF lv_l1_landed <= 0 AND lines( lt_tranks ) > 0.
+      lv_l1_landed = lt_tranks[ 1 ]-landed.
+    ENDIF.
+    lv_l1_lnd_upr = lv_l1_landed / CONV decfloat34( COND ekpo-menge( WHEN lv_row_qty > 0 THEN lv_row_qty ELSE 1 ) ).
+    PERFORM format_inr USING lv_l1_landed  CHANGING lv_fmt_l1_landed.
+    PERFORM format_inr USING lv_l1_lnd_upr CHANGING lv_fmt_l1_lnd_upr.
+
     lv_html = lv_html &&
       '<td style="background: #f0fdf4; border-left: 2px solid #10b981;">' &&
       |  <div style="font-weight: 700; font-size: 12px; color: #065f46;">{ ls_item-l1_name1 }</div>| &&
@@ -4640,16 +4707,23 @@ FORM render_html.
       '  </div>' &&
       |  <div class="quote-unit">Rate: &#8377;{ lv_fmt_l1_upr } / { ls_item-meins }</div>| &&
       lv_l1_frt_html &&
+      |  <div style="font-size: 10.5px; font-weight: 700; color: #065f46; margin-top: 2px; padding-top: 2px; border-top: 1px dashed #86efac;">| &&
+      |    Landed: &#8377;{ lv_fmt_l1_landed } <span style="font-weight: 500; font-size: 9.5px; color: #047857;">(&#8377;{ lv_fmt_l1_lnd_upr }/{ ls_item-meins })</span>| &&
+      |  </div>| &&
       '</td>'.
 
     " Dedicated Column 2: User Suggested (Selected)
     IF ls_item-sel_lifnr IS NOT INITIAL.
-      DATA: lv_fmt_s_tot  TYPE string,
-            lv_fmt_s_upr  TYPE string,
-            lv_fmt_s_frt  TYPE string,
-            lv_var_badge  TYPE string,
-            lv_s_frt_html TYPE string.
-      CLEAR: lv_s_frt_html, lv_fmt_s_frt.
+      DATA: lv_fmt_s_tot     TYPE string,
+            lv_fmt_s_upr     TYPE string,
+            lv_fmt_s_frt     TYPE string,
+            lv_var_badge     TYPE string,
+            lv_s_frt_html    TYPE string,
+            lv_sel_landed    TYPE decfloat34,
+            lv_sel_lnd_upr   TYPE decfloat34,
+            lv_fmt_s_landed  TYPE string,
+            lv_fmt_s_lnd_upr TYPE string.
+      CLEAR: lv_s_frt_html, lv_fmt_s_frt, lv_fmt_s_landed, lv_fmt_s_lnd_upr.
       PERFORM format_inr USING ls_item-sel_tot_amt CHANGING lv_fmt_s_tot.
       PERFORM format_inr USING ls_item-sel_upr_amt CHANGING lv_fmt_s_upr.
       IF ls_item-sel_freight > 0.
@@ -4663,6 +4737,15 @@ FORM render_html.
       ELSE.
         lv_s_frt_html = '<div style="font-size: 10px; color: #94a3b8; font-style: italic;">Delivery: &#8212;</div>'.
       ENDIF.
+
+      lv_sel_landed = ls_item-sel_tot_amt + ls_item-sel_freight.
+      lv_sel_lnd_upr = lv_sel_landed / CONV decfloat34( COND ekpo-menge( WHEN lv_row_qty > 0 THEN lv_row_qty ELSE 1 ) ).
+      PERFORM format_inr USING lv_sel_landed  CHANGING lv_fmt_s_landed.
+      PERFORM format_inr USING lv_sel_lnd_upr CHANGING lv_fmt_s_lnd_upr.
+      lv_s_frt_html = lv_s_frt_html &&
+        |<div style="font-size: 10.5px; font-weight: 700; color: #1e3a8a; margin-top: 2px; padding-top: 2px; border-top: 1px dashed #93c5fd;">| &&
+        |  Landed: &#8377;{ lv_fmt_s_landed } <span style="font-weight: 500; font-size: 9.5px; color: #1e40af;">(&#8377;{ lv_fmt_s_lnd_upr }/{ ls_item-meins })</span>| &&
+        |</div>|.
 
       IF ls_item-sel_lifnr = ls_item-l1_lifnr.
         lv_var_badge =
@@ -4981,8 +5064,9 @@ FORM render_html.
     '<tr style="background: #f1f5f9; border-top: 2px solid #64748b; border-bottom: 2px solid #64748b;">' &&
     '  <td colspan="6" class="tot-label" style="font-size: 12px; font-weight: 800; color: #0f172a;">Total Quotation Amount</td>'.
 
+  DATA: lv_vidx TYPE i.
   LOOP AT gt_hdr INTO wa_hdr.
-    DATA(lv_vidx) = sy-tabix.
+    lv_vidx = sy-tabix.
     DATA: lv_vtot_raw TYPE string,
           lv_fmt_vtot TYPE string.
     CASE lv_vidx.
@@ -5160,7 +5244,7 @@ FORM render_html.
   DATA: lv_vdata_js TYPE string.
   CLEAR lv_vdata_js.
   LOOP AT gt_hdr INTO wa_hdr.
-    DATA(lv_vidx) = sy-tabix.
+    lv_vidx = sy-tabix.
     DATA: lv_v_tot_val TYPE decfloat34,
           lv_v_has_p   TYPE string,
           lv_cdays     TYPE i,
@@ -6319,14 +6403,82 @@ FORM init_approval_status.
 
   " 1. Determine if current logged-in user is an Approver in ZMM_T_023 (support DRATHOD & DIPAK)
   CLEAR: gv_hod_user, gv_hod_name.
-  DATA: lv_is_appr_mstr TYPE abap_bool VALUE abap_false.
+  DATA: lv_is_appr_mstr TYPE abap_bool VALUE abap_false,
+        lv_comp_creator TYPE ekko-ernam,
+        lv_sub_by_me    TYPE abap_bool VALUE abap_false,
+        lv_desig_appr   TYPE zmm_t_023-zuser.
+
+  " Identify the creator of the current comparison (RFQ creator or ZMM_T_021 submitter)
+  IF gt_hdr IS NOT INITIAL.
+    READ TABLE gt_hdr ASSIGNING FIELD-SYMBOL(<ls_first_hdr_c>) INDEX 1.
+    IF sy-subrc = 0.
+      SELECT SINGLE ernam FROM ekko
+        WHERE ebeln = @<ls_first_hdr_c>-ebeln
+        INTO @lv_comp_creator.
+    ENDIF.
+    DATA: lt_t21_me TYPE STANDARD TABLE OF zmm_t_021-zuser.
+    SELECT zuser FROM zmm_t_021
+      FOR ALL ENTRIES IN @gt_hdr
+      WHERE zquotation = @gt_hdr-ebeln
+        AND zuser      = @sy-uname
+      INTO TABLE @lt_t21_me.
+    IF sy-subrc = 0 AND lt_t21_me IS NOT INITIAL.
+      lv_sub_by_me = abap_true.
+    ENDIF.
+    IF lv_comp_creator IS INITIAL.
+      DATA: lt_t21_cr TYPE STANDARD TABLE OF zmm_t_021-zuser.
+      SELECT zuser FROM zmm_t_021
+        FOR ALL ENTRIES IN @gt_hdr
+        WHERE zquotation = @gt_hdr-ebeln
+          AND zuser      <> @space
+        INTO TABLE @lt_t21_cr.
+      IF sy-subrc = 0 AND lt_t21_cr IS NOT INITIAL.
+        lv_comp_creator = lt_t21_cr[ 1 ].
+      ENDIF.
+    ENDIF.
+  ENDIF.
 
   SELECT COUNT(*) FROM zmm_t_023
-    WHERE zuser = @sy-uname
-       OR ( @sy-uname = 'DRATHOD' AND zuser = 'DIPAK' )
-       OR ( @sy-uname = 'DIPAK' AND zuser = 'DRATHOD' ).
+    WHERE zapprover = '1'
+      AND ( zuser = @sy-uname
+         OR ( @sy-uname = 'DRATHOD' AND zuser = 'DIPAK' )
+         OR ( @sy-uname = 'DIPAK' AND zuser = 'DRATHOD' ) ).
   IF sy-subrc = 0 AND sy-dbcnt > 0.
     lv_is_appr_mstr = abap_true.
+  ENDIF.
+
+  " Strict Creator Isolation:
+  " 1) If logged-in user IS the creator/submitter of this comparison, never treat as Approver
+  "    unless explicitly configured as self-approver in ZMM_T_023.
+  IF lv_is_appr_mstr = abap_true AND ( lv_comp_creator = sy-uname OR lv_sub_by_me = abap_true ).
+    DATA: lv_self_appr_cnt TYPE i VALUE 0.
+    SELECT COUNT(*) FROM zmm_t_023
+      WHERE zcreator  = @sy-uname
+        AND zapprover = '1'
+        AND ( zuser = @sy-uname
+           OR ( @sy-uname = 'DRATHOD' AND zuser = 'DIPAK' )
+           OR ( @sy-uname = 'DIPAK' AND zuser = 'DRATHOD' ) )
+      INTO @lv_self_appr_cnt.
+    IF lv_self_appr_cnt = 0.
+      lv_is_appr_mstr = abap_false.
+    ENDIF.
+  ENDIF.
+
+  " 2) If this comparison's creator has a specific designated approver in ZMM_T_023,
+  "    only that designated approver (not other approvers) gets Approver buttons.
+  IF lv_is_appr_mstr = abap_true AND lv_comp_creator IS NOT INITIAL.
+    CLEAR lv_desig_appr.
+    SELECT SINGLE zuser FROM zmm_t_023
+      WHERE zcreator  = @lv_comp_creator
+        AND zapprover = '1'
+      INTO @lv_desig_appr.
+    IF sy-subrc = 0 AND lv_desig_appr IS NOT INITIAL.
+      IF NOT ( lv_desig_appr = sy-uname
+               OR ( sy-uname = 'DRATHOD' AND lv_desig_appr = 'DIPAK' )
+               OR ( sy-uname = 'DIPAK' AND lv_desig_appr = 'DRATHOD' ) ).
+        lv_is_appr_mstr = abap_false.
+      ENDIF.
+    ENDIF.
   ENDIF.
 
   IF lv_is_appr_mstr = abap_true.
@@ -6885,9 +7037,10 @@ FORM f4_collective_number.
 
   DATA: lv_is_appr_f4 TYPE abap_bool VALUE abap_false.
   SELECT COUNT(*) FROM zmm_t_023
-    WHERE zuser = @sy-uname
-       OR ( @sy-uname = 'DRATHOD' AND zuser = 'DIPAK' )
-       OR ( @sy-uname = 'DIPAK' AND zuser = 'DRATHOD' ).
+    WHERE zapprover = '1'
+      AND ( zuser = @sy-uname
+         OR ( @sy-uname = 'DRATHOD' AND zuser = 'DIPAK' )
+         OR ( @sy-uname = 'DIPAK' AND zuser = 'DRATHOD' ) ).
   IF sy-subrc = 0 AND sy-dbcnt > 0.
     lv_is_appr_f4 = abap_true.
   ENDIF.
@@ -7212,7 +7365,9 @@ FORM send_approval_notification USING pv_submi TYPE any.
   APPEND '</tr></table></td></tr>' TO lt_html.
 
   " Intro
-  APPEND |<tr><td style="padding:10px 0 12px 0;font-size:13px;color:#111827;line-height:18px;">Dear <strong>{ gv_hod_name }</strong>,<br /><br />Please review the quotation price comparison submitted for your review and approval for Collective RFQ <strong>{ pv_submi }</strong>.</td></tr>| TO lt_html.
+  APPEND |<tr><td style="padding:10px 0 12px 0;font-size:13px;color:#111827;line-height:18px;">| &&
+         |Dear <strong>{ gv_hod_name }</strong>,<br /><br />| &&
+         |Please review the quotation price comparison submitted for your review and approval for Collective RFQ <strong>{ pv_submi }</strong>.</td></tr>| TO lt_html.
 
   " Divider
   APPEND '<tr><td><hr style="border:0;border-top:1px solid #c0dbff;margin:0 0 10px 0;" /></td></tr>' TO lt_html.
@@ -7272,9 +7427,13 @@ FORM send_approval_notification USING pv_submi TYPE any.
     APPEND |<td style="border:1px solid #E5E7EB;padding:7px;text-align:right;font-weight:bold;color:#1E3A8A;white-space:nowrap;">{ lv_amt_str }</td>| TO lt_html.
 
     IF ls_ir-sel_lifnr = ls_ir-l1_lifnr.
-      APPEND '<td style="border:1px solid #E5E7EB;padding:7px;text-align:center;white-space:nowrap;"><span style="display:inline-block;background-color:#ECFDF5;color:#047857;border:1px solid #A7F3D0;padding:2px 6px;border-radius:3px;font-size:10.5px;font-weight:bold;">&#10003; L1 Selected</span></td>' TO lt_html.
+      APPEND '<td style="border:1px solid #E5E7EB;padding:7px;text-align:center;white-space:nowrap;">' &&
+             '<span style="display:inline-block;background-color:#ECFDF5;color:#047857;border:1px solid #A7F3D0;' &&
+             'padding:2px 6px;border-radius:3px;font-size:10.5px;font-weight:bold;">&#10003; L1 Selected</span></td>' TO lt_html.
     ELSE.
-      APPEND '<td style="border:1px solid #E5E7EB;padding:7px;text-align:center;white-space:nowrap;"><span style="display:inline-block;background-color:#FFFBEB;color:#B45309;border:1px solid #FDE68A;padding:2px 6px;border-radius:3px;font-size:10.5px;font-weight:bold;">&#9888; Non-L1</span>' TO lt_html.
+      APPEND '<td style="border:1px solid #E5E7EB;padding:7px;text-align:center;white-space:nowrap;">' &&
+             '<span style="display:inline-block;background-color:#FFFBEB;color:#B45309;border:1px solid #FDE68A;' &&
+             'padding:2px 6px;border-radius:3px;font-size:10.5px;font-weight:bold;">&#9888; Non-L1</span>' TO lt_html.
       APPEND |<div style="font-size:10px;color:#6B7280;">L1: { ls_ir-l1_name1(16) }</div>| TO lt_html.
       IF ls_ir-user_remark IS NOT INITIAL.
         APPEND |<div style="background:#FFF7ED;border-left:2px solid #F97316;padding:4px 6px;margin-top:4px;font-size:10.5px;color:#7C2D12;text-align:left;"><strong>Reason:</strong> { ls_ir-user_remark }</div>| TO lt_html.
@@ -7300,11 +7459,14 @@ FORM send_approval_notification USING pv_submi TYPE any.
   APPEND |• Sign in to SAP WebGUI using your <strong>Approver ID ({ lv_hod_user })</strong> to review and record your approval/rejection.<br /><br />| TO lt_html.
 
   APPEND '<table role="presentation" width="100%" cellpadding="12" cellspacing="0" style="background-color:#F0FDF4;border:1px solid #BBF7D0;border-radius:4px;"><tr><td>' TO lt_html.
-  APPEND |<div style="font-size:13px;color:#166534;margin-bottom:8px;"><strong>&#128100; Approver Login ID:</strong> <span style="font-family:monospace;font-weight:bold;background:#ffffff;padding:2px 8px;border:1px solid #86EFAC;border-radius:3px;color:#166534;">{ lv_hod_user }</span><br />| TO lt_html.
+  APPEND |<div style="font-size:13px;color:#166534;margin-bottom:8px;"><strong>&#128100; Approver Login ID:</strong> | &&
+         |<span style="font-family:monospace;font-weight:bold;background:#ffffff;padding:2px 8px;border:1px solid #86EFAC;border-radius:3px;color:#166534;">{ lv_hod_user }</span><br />| TO lt_html.
   APPEND |<span style="font-size:11.5px;color:#15803D;">Note: You must sign in with Approver ID <strong>{ lv_hod_user }</strong> (not creator { sy-uname }) to access Approve and Reject actions.</span></div>| TO lt_html.
 
   APPEND '<div style="text-align:center;margin:12px 0 6px 0;">' TO lt_html.
-  APPEND |<a href="{ lv_webgui_url }" target="_blank" style="display:inline-block;background-color:#0284c7;color:#ffffff;text-decoration:none;font-weight:bold;font-size:13px;padding:11px 24px;border-radius:4px;box-shadow:0 2px 4px rgba(2,132,199,0.25);">&#128065; Sign in as { lv_hod_user } &amp; Review (ZPQC_NEW)</a>| TO lt_html.
+  APPEND |<a href="{ lv_webgui_url }" target="_blank" style="display:inline-block;background-color:#0284c7;color:#ffffff;| &&
+         |text-decoration:none;font-weight:bold;font-size:13px;padding:11px 24px;border-radius:4px;box-shadow:0 2px 4px rgba(2,132,199,0.25);">| &&
+         |&#128065; Sign in as { lv_hod_user } &amp; Review (ZPQC_NEW)</a>| TO lt_html.
   APPEND '</div>' TO lt_html.
 
   APPEND '<div style="font-size:11px;color:#6B7280;text-align:center;margin-top:6px;">' TO lt_html.
@@ -7539,9 +7701,13 @@ FORM send_decision_notification USING pv_submi  TYPE any
 
   " Intro
   IF pv_status = 'X'.
-    APPEND |<tr><td style="padding:10px 0 12px 0;font-size:13px;color:#111827;line-height:18px;">Dear <strong>{ lv_creator_user }</strong>,<br /><br />The quotation price comparison submitted for Collective RFQ <strong>{ pv_submi }</strong> has been <span style="color:#059669;font-weight:bold;">APPROVED</span> by <strong>{ gv_hod_name } ({ lv_hod_user })</strong>.</td></tr>| TO lt_html.
+    APPEND |<tr><td style="padding:10px 0 12px 0;font-size:13px;color:#111827;line-height:18px;">Dear <strong>{ lv_creator_user }</strong>,<br /><br />| &&
+           |The quotation price comparison submitted for Collective RFQ <strong>{ pv_submi }</strong> has been | &&
+           |<span style="color:#059669;font-weight:bold;">APPROVED</span> by <strong>{ gv_hod_name } ({ gv_hod_user })</strong>.</td></tr>| TO lt_html.
   ELSE.
-    APPEND |<tr><td style="padding:10px 0 12px 0;font-size:13px;color:#111827;line-height:18px;">Dear <strong>{ lv_creator_user }</strong>,<br /><br />The quotation price comparison submitted for Collective RFQ <strong>{ pv_submi }</strong> has been <span style="color:#DC2626;font-weight:bold;">REJECTED</span> by <strong>{ gv_hod_name } ({ lv_hod_user })</strong>.</td></tr>| TO lt_html.
+    APPEND |<tr><td style="padding:10px 0 12px 0;font-size:13px;color:#111827;line-height:18px;">Dear <strong>{ lv_creator_user }</strong>,<br /><br />| &&
+           |The quotation price comparison submitted for Collective RFQ <strong>{ pv_submi }</strong> has been | &&
+           |<span style="color:#DC2626;font-weight:bold;">REJECTED</span> by <strong>{ gv_hod_name } ({ gv_hod_user })</strong>.</td></tr>| TO lt_html.
   ENDIF.
 
   " Divider
@@ -7559,7 +7725,7 @@ FORM send_decision_notification USING pv_submi  TYPE any
   APPEND |<tr><td width="40%" style="font-size:13px;color:#6B7280;"><strong>Collective RFQ No.</strong></td><td width="60%" style="font-size:13px;color:#111827;font-weight:bold;">{ pv_submi }</td></tr>| TO lt_html.
   APPEND '<tr><td style="font-size:13px;color:#6B7280;"><strong>Company Name</strong></td><td style="font-size:13px;color:#111827;">Aether Industries Limited</td></tr>' TO lt_html.
   APPEND |<tr><td style="font-size:13px;color:#6B7280;"><strong>Submitted By (Creator)</strong></td><td style="font-size:13px;color:#111827;">{ lv_creator_user }</td></tr>| TO lt_html.
-  APPEND |<tr><td style="font-size:13px;color:#6B7280;"><strong>Decision By (HOD)</strong></td><td style="font-size:13px;color:#111827;">{ gv_hod_name } ({ lv_hod_user })</td></tr>| TO lt_html.
+  APPEND |<tr><td style="font-size:13px;color:#6B7280;"><strong>Decision By (HOD)</strong></td><td style="font-size:13px;color:#111827;">{ gv_hod_name } ({ gv_hod_user })</td></tr>| TO lt_html.
   IF pv_status = 'X'.
     APPEND '<tr><td style="font-size:13px;color:#6B7280;"><strong>Decision Status</strong></td><td style="font-size:13px;color:#059669;font-weight:bold;">&#10003; APPROVED</td></tr>' TO lt_html.
   ELSE.
@@ -7582,11 +7748,15 @@ FORM send_decision_notification USING pv_submi  TYPE any
     APPEND |• You may now generate formal Purchase Orders in SAP S/4HANA using your <strong>Creator ID ({ lv_creator_user })</strong>.<br /><br />| TO lt_html.
 
     APPEND '<table role="presentation" width="100%" cellpadding="12" cellspacing="0" style="background-color:#F0FDF4;border:1px solid #BBF7D0;border-radius:4px;"><tr><td>' TO lt_html.
-    APPEND |<div style="font-size:13px;color:#166534;margin-bottom:8px;"><strong>&#128100; Creator Login ID:</strong> <span style="font-family:monospace;font-weight:bold;background:#ffffff;padding:2px 8px;border:1px solid #86EFAC;border-radius:3px;color:#166534;">{ lv_creator_user }</span> &nbsp;&middot;&nbsp; <strong>Collective No:</strong> <code>{ pv_submi }</code><br />| TO lt_html.
+    APPEND |<div style="font-size:13px;color:#166534;margin-bottom:8px;"><strong>&#128100; Creator Login ID:</strong> | &&
+           |<span style="font-family:monospace;font-weight:bold;background:#ffffff;padding:2px 8px;border:1px solid #86EFAC;border-radius:3px;color:#166534;">{ lv_creator_user }</span> | &&
+           |&nbsp;&middot;&nbsp; <strong>Collective No:</strong> <code>{ pv_submi }</code><br />| TO lt_html.
     APPEND |<span style="font-size:11.5px;color:#15803D;">Note: Sign in with Creator ID <strong>{ lv_creator_user }</strong> to proceed with Purchase Order generation in WebGUI.</span></div>| TO lt_html.
 
     APPEND '<div style="text-align:center;margin:12px 0 6px 0;">' TO lt_html.
-    APPEND |<a href="{ lv_webgui_dec }" target="_blank" style="display:inline-block;background-color:#059669;color:#ffffff;text-decoration:none;font-weight:bold;font-size:13px;padding:11px 24px;border-radius:4px;box-shadow:0 2px 4px rgba(5,150,105,0.25);">&#128722; Sign in as { lv_creator_user } &amp; Create PO (ZPQC_NEW)</a>| TO lt_html.
+    APPEND |<a href="{ lv_webgui_dec }" target="_blank" style="display:inline-block;background-color:#059669;color:#ffffff;| &&
+           |text-decoration:none;font-weight:bold;font-size:13px;padding:11px 24px;border-radius:4px;box-shadow:0 2px 4px rgba(5,150,105,0.25);">| &&
+           |&#128722; Sign in as { lv_creator_user } &amp; Create PO (ZPQC_NEW)</a>| TO lt_html.
     APPEND '</div>' TO lt_html.
 
     APPEND '<div style="font-size:11px;color:#6B7280;text-align:center;margin-top:6px;">' TO lt_html.
@@ -7600,11 +7770,15 @@ FORM send_decision_notification USING pv_submi  TYPE any
 
     APPEND '<table role="presentation" width="100%" cellpadding="12" cellspacing="0" style="background-color:#FEF2F2;border:1px solid #FECACA;border-radius:4px;"><tr><td>' TO lt_html.
     APPEND |<div style="font-size:13px;color:#991B1B;margin-bottom:8px;line-height:18px;"><strong>Rejection Reason / Comments:</strong><br /><em>{ pv_remark }</em></div>| TO lt_html.
-    APPEND |<div style="font-size:13px;color:#991B1B;margin-bottom:8px;"><strong>&#128100; Creator Login ID:</strong> <span style="font-family:monospace;font-weight:bold;background:#ffffff;padding:2px 8px;border:1px solid #FCA5A5;border-radius:3px;color:#991B1B;">{ lv_creator_user }</span> &nbsp;&middot;&nbsp; <strong>Collective No:</strong> <code>{ pv_submi }</code><br />| TO lt_html.
+    APPEND |<div style="font-size:13px;color:#991B1B;margin-bottom:8px;"><strong>&#128100; Creator Login ID:</strong> | &&
+           |<span style="font-family:monospace;font-weight:bold;background:#ffffff;padding:2px 8px;border:1px solid #FCA5A5;border-radius:3px;color:#991B1B;">{ lv_creator_user }</span> | &&
+           |&nbsp;&middot;&nbsp; <strong>Collective No:</strong> <code>{ pv_submi }</code><br />| TO lt_html.
     APPEND |<span style="font-size:11.5px;color:#B91C1C;">Note: Sign in with Creator ID <strong>{ lv_creator_user }</strong> to revise and resubmit in WebGUI.</span></div>| TO lt_html.
 
     APPEND '<div style="text-align:center;margin:12px 0 6px 0;">' TO lt_html.
-    APPEND |<a href="{ lv_webgui_dec }" target="_blank" style="display:inline-block;background-color:#DC2626;color:#ffffff;text-decoration:none;font-weight:bold;font-size:13px;padding:11px 24px;border-radius:4px;box-shadow:0 2px 4px rgba(220,38,38,0.25);">&#9888; Sign in as { lv_creator_user } &amp; Revise in ZPQC_NEW</a>| TO lt_html.
+    APPEND |<a href="{ lv_webgui_dec }" target="_blank" style="display:inline-block;background-color:#DC2626;color:#ffffff;| &&
+           |text-decoration:none;font-weight:bold;font-size:13px;padding:11px 24px;border-radius:4px;box-shadow:0 2px 4px rgba(220,38,38,0.25);">| &&
+           |&#9888; Sign in as { lv_creator_user } &amp; Revise in ZPQC_NEW</a>| TO lt_html.
     APPEND '</div>' TO lt_html.
 
     APPEND '<div style="font-size:11px;color:#6B7280;text-align:center;margin-top:6px;">' TO lt_html.
