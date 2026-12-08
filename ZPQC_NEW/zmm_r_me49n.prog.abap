@@ -32,6 +32,7 @@
 *&                      Items in approval cannot change supplier, selection, or remarks;
 *&                      Approved items can only trigger 'Create PO';
 *&                      Identical workflow, visual status, and lock enforcement applied to ALV list
+*&   v3.4 (04.12.2026) - Compact High-Density Comparison Table Layout for Multi-Item RFQs
 *&   v3.2 (14.10.2026) - Approver Resolution for DIPAK RATHOD, Mandatory Rejection Remark,
 *&                      Open Collective F4 Search Help for Approver, and Rejection Reason display.
 *&   v3.3 (14.10.2026) - Last Purchase Price (LPP) of material benchmark from EKPO/EKKO;
@@ -90,6 +91,7 @@ TYPES: BEGIN OF ty_hdr,
          peinh   TYPE ekpo-peinh,
          netwr   TYPE ekpo-netwr,
          freight     TYPE decfloat34,
+         discount    TYPE decfloat34,
          tot_amt     TYPE decfloat34,
          frt_details TYPE string,
          werks       TYPE ekpo-werks,
@@ -129,6 +131,7 @@ TYPES: BEGIN OF ty_hdr,
          l1_zterm    TYPE ekko-zterm,
          l1_inco1    TYPE ekko-inco1,
          l1_freight      TYPE decfloat34,
+         l1_discount     TYPE decfloat34,
          l1_tot_amt      TYPE decfloat34,
          l1_upr_amt      TYPE decfloat34,
          l1_frt_details  TYPE string,
@@ -143,6 +146,7 @@ TYPES: BEGIN OF ty_hdr,
          sel_zterm       TYPE ekko-zterm,
          sel_inco1       TYPE ekko-inco1,
          sel_freight     TYPE decfloat34,
+         sel_discount    TYPE decfloat34,
          sel_tot_amt     TYPE decfloat34,
          sel_upr_amt     TYPE decfloat34,
          sel_frt_details TYPE string,
@@ -987,8 +991,9 @@ FORM get_data.
             lv_calc_upr TYPE decfloat34,
             lv_b_upr    TYPE decfloat34,
             lv_b_tot    TYPE decfloat34,
-            lv_frt_inr  TYPE decfloat34.
-      CLEAR lv_frt_inr.
+            lv_frt_inr  TYPE decfloat34,
+            lv_disc_inr TYPE decfloat34.
+      CLEAR: lv_frt_inr, lv_disc_inr.
 
       lv_b_upr = CONV decfloat34( ls_data-netpr ) /
                  COND decfloat34( WHEN lv_peinh > 0 THEN lv_peinh ELSE 1 ).
@@ -1138,13 +1143,40 @@ FORM get_data.
             ENDIF.
           ENDIF.
         ENDIF.
+
+        " Calculate item-level discount (KOAID = 'A', excluding freight conditions)
+        LOOP AT lt_q_conds INTO ls_q_c
+          WHERE knumv = ls_data-knumv
+            AND ( kposn = lv_kposn_item OR kposn = lv_kposn_raw )
+            AND NOT ( kschl IN lr_freight_conds ).
+          IF line_exists( lt_t685a_info[ kschl = ls_q_c-kschl ] ).
+            IF lt_t685a_info[ kschl = ls_q_c-kschl ]-koaid = 'A' AND ls_q_c-kwert <> 0.
+              DATA(lv_d_inr) = CONV decfloat34( ls_q_c-kwert ).
+              IF ls_q_c-waerk IS NOT INITIAL AND ls_q_c-waerk <> 'INR'.
+                IF ls_q_c-kkurs > 0.
+                  lv_d_inr = lv_d_inr * CONV decfloat34( ls_q_c-kkurs ).
+                ELSEIF ls_data-wkurs > 0.
+                  lv_d_inr = lv_d_inr * CONV decfloat34( ls_data-wkurs ).
+                ENDIF.
+              ELSEIF ls_q_c-waerk IS INITIAL AND ls_data-waers <> 'INR' AND ls_data-wkurs > 0.
+                lv_d_inr = lv_d_inr * CONV decfloat34( ls_data-wkurs ).
+              ENDIF.
+              IF lv_d_inr < 0.
+                lv_disc_inr = lv_disc_inr + abs( lv_d_inr ).
+              ENDIF.
+            ENDIF.
+          ENDIF.
+        ENDLOOP.
       ENDIF.
 
-      " Store freight and basic total in gt_rfq_items
+      DATA(lv_disc_upr) = COND decfloat34( WHEN lv_item_qty > 0 THEN lv_disc_inr / CONV decfloat34( lv_item_qty ) ELSE 0 ).
+
+      " Store freight, discount and basic total in gt_rfq_items
       READ TABLE gt_rfq_items ASSIGNING FIELD-SYMBOL(<fs_up_rqi>)
         WITH KEY ebeln = ls_data-ebeln ebelp = ls_data-ebelp.
       IF sy-subrc = 0.
         <fs_up_rqi>-freight     = lv_frt_inr.
+        <fs_up_rqi>-discount    = lv_disc_upr.
         <fs_up_rqi>-tot_amt     = lv_b_tot.
         <fs_up_rqi>-frt_details = lv_item_frt_str.
       ENDIF.
@@ -1282,6 +1314,7 @@ FORM get_data.
           WITH KEY ebeln = ls_win-ebeln ebelp = ls_win-ebelp.
         IF sy-subrc = 0.
           ls_item_ref-l1_freight     = ls_l1_rfq_chk-freight.
+          ls_item_ref-l1_discount    = ls_l1_rfq_chk-discount.
           ls_item_ref-l1_frt_details = ls_l1_rfq_chk-frt_details.
           gs_frt-minimum             = |{ ls_l1_rfq_chk-freight DECIMALS = 2 }|.
           DATA(lv_l1_lnd_alv)        = ( ls_top_r-amount + ls_l1_rfq_chk-freight ) /
@@ -1339,6 +1372,7 @@ FORM get_data.
       ls_item_ref-sel_tot_amt     = ls_item_ref-l1_tot_amt.
       ls_item_ref-sel_upr_amt     = ls_item_ref-l1_upr_amt.
       ls_item_ref-sel_freight     = ls_item_ref-l1_freight.
+      ls_item_ref-sel_discount    = ls_item_ref-l1_discount.
       ls_item_ref-sel_frt_details = ls_item_ref-l1_frt_details.
       ls_item_ref-user_pref       = space.
       gs_val-sel                  = '@01@ [X]'.
@@ -1778,10 +1812,8 @@ FORM recalculate_interest.
 
     IF lv_has_diff = abap_true.
       lv_calc_days = lv_max_days - lv_d.
-    ELSEIF lv_d > 0.
-      lv_calc_days = lv_d.
     ELSE.
-      lv_calc_days = 30.
+      lv_calc_days = 0.
     ENDIF.
 
     IF lv_raw_amt IS NOT INITIAL AND lv_raw_amt NE 'No Price'.
@@ -2656,6 +2688,7 @@ FORM select_supplier_for_item USING pv_ebelp     TYPE ekpo-ebelp
   <fs_ref>-sel_zterm = ls_rfq-zterm.
   <fs_ref>-sel_inco1   = ls_rfq-inco1.
   <fs_ref>-sel_freight     = ls_rfq-freight.
+  <fs_ref>-sel_discount    = ls_rfq-discount.
   <fs_ref>-sel_frt_details = ls_rfq-frt_details.
   <fs_ref>-bukrs       = COND #( WHEN ls_rfq-bukrs IS NOT INITIAL THEN ls_rfq-bukrs ELSE '1000' ).
   <fs_ref>-ekorg       = COND #( WHEN ls_rfq-ekorg IS NOT INITIAL THEN ls_rfq-ekorg ELSE 'AE01' ).
@@ -2673,6 +2706,7 @@ FORM select_supplier_for_item USING pv_ebelp     TYPE ekpo-ebelp
   <fs_ref>-sel_tot_amt     = CONV decfloat34( lv_s_qty ) * lv_b_upr_s.
   <fs_ref>-sel_upr_amt     = lv_b_upr_s.
   <fs_ref>-sel_freight     = ls_rfq-freight.
+  <fs_ref>-sel_discount    = ls_rfq-discount.
   <fs_ref>-sel_frt_details = ls_rfq-frt_details.
 
   IF <fs_ref>-sel_lifnr <> <fs_ref>-l1_lifnr AND <fs_ref>-user_remark IS INITIAL.
@@ -2818,6 +2852,20 @@ FORM open_me47_for_quotation USING pv_ebeln TYPE ekko-ebeln.
   DATA: lv_rfq TYPE ekko-ebeln.
   lv_rfq = pv_ebeln.
   CONDENSE lv_rfq.
+
+  " Block ME47 price changes when all items have PO created, or comparison is In Approval / Approved
+  DATA: lv_open_po_rem TYPE i VALUE 0.
+  LOOP AT gt_item_ref TRANSPORTING NO FIELDS WHERE po_number IS INITIAL.
+    lv_open_po_rem = lv_open_po_rem + 1.
+  ENDLOOP.
+  IF gt_item_ref IS NOT INITIAL AND lv_open_po_rem = 0.
+    MESSAGE 'Purchase Order already created for all items. Quotation update (ME47) is disabled.' TYPE 'W'.
+    RETURN.
+  ENDIF.
+  IF gv_pend_items_cnt > 0 OR ( gv_appr_items_cnt > 0 AND gv_rej_items_cnt = 0 ).
+    MESSAGE 'Quotation comparison is in approval / approved. Price changes in ME47 are disabled.' TYPE 'W'.
+    RETURN.
+  ENDIF.
 
   CALL FUNCTION 'CONVERSION_EXIT_ALPHA_INPUT'
     EXPORTING
@@ -3793,17 +3841,17 @@ FORM render_html.
     '<style>' &&
     '* { box-sizing: border-box; margin: 0; padding: 0; }' &&
     'html, body {' &&
-    '  margin: 0; padding: 6px; background: #f8fafc; width: 100%; box-sizing: border-box;' &&
+    '  margin: 0; padding: 4px; background: #f8fafc; width: 100%; box-sizing: border-box;' &&
     '  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Inter", "Helvetica Neue", Arial, sans-serif;' &&
-    '  color: #0f172a; font-size: 12px; -webkit-font-smoothing: antialiased;' &&
+    '  color: #0f172a; font-size: 11px; -webkit-font-smoothing: antialiased;' &&
     '}' &&
     '.container { width: 100%; max-width: 100%; margin: 0; padding: 0; }' &&
     '.top-header {' &&
     '  display: flex; justify-content: space-between; align-items: center;' &&
-    '  padding: 8px 12px; background: linear-gradient(180deg, #ffffff 0%, #f8fafc 100%);' &&
-    '  border: 1px solid #cbd5e1; border-radius: 8px;' &&
-    '  margin-bottom: 8px; flex-wrap: wrap; gap: 8px;' &&
-    '  box-shadow: 0 2px 6px -1px rgba(0,0,0,0.05);' &&
+    '  padding: 5px 8px; background: linear-gradient(180deg, #ffffff 0%, #f8fafc 100%);' &&
+    '  border: 1px solid #cbd5e1; border-radius: 6px;' &&
+    '  margin-bottom: 5px; flex-wrap: wrap; gap: 6px;' &&
+    '  box-shadow: 0 1px 4px -1px rgba(0,0,0,0.05);' &&
     '}' &&
     '.top-left { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }' &&
     '.top-right { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }' &&
@@ -3879,15 +3927,15 @@ FORM render_html.
     '.radio-sel { border: 1.5px solid #2563eb; background: #2563eb; color: #ffffff; }' &&
     '.radio-dot { display: none; }' &&
     '.quote-chk-btn {' &&
-    '  display: inline-flex; align-items: center; gap: 5px;' &&
-    '  padding: 2px 8px; border-radius: 5px; font-size: 10.5px; font-weight: 600;' &&
+    '  display: inline-flex; align-items: center; gap: 4px;' &&
+    '  padding: 1.5px 6px; border-radius: 4px; font-size: 9.5px; font-weight: 600;' &&
     '  text-decoration: none; cursor: pointer; transition: all 0.18s cubic-bezier(0.16, 1, 0.3, 1);' &&
     '  box-sizing: border-box; vertical-align: middle; user-select: none;' &&
     '}' &&
     '.quote-chk-btn .chk-sq {' &&
-    '  width: 13px; height: 13px; border-radius: 3px; border: 1.5px solid #94a3b8;' &&
+    '  width: 11px; height: 11px; border-radius: 3px; border: 1.5px solid #94a3b8;' &&
     '  background: #ffffff; display: inline-flex; align-items: center; justify-content: center;' &&
-    '  font-size: 10px; font-weight: 800; line-height: 1; transition: all 0.15s ease; flex-shrink: 0;' &&
+    '  font-size: 9px; font-weight: 800; line-height: 1; transition: all 0.15s ease; flex-shrink: 0;' &&
     '}' &&
     '.quote-chk-btn.is-unsel {' &&
     '  background: #ffffff; color: #334155; border: 1px solid #cbd5e1;' &&
@@ -3931,11 +3979,11 @@ FORM render_html.
     '}' &&
     '.cmp-table { width: 100%; border-collapse: collapse; background: #ffffff; font-variant-numeric: tabular-nums; }' &&
     '.cmp-table th {' &&
-    '  padding: 6px 8px; font-size: 11px; font-weight: 700; color: #0f172a;' &&
+    '  padding: 4px 6px; font-size: 10.5px; font-weight: 700; color: #0f172a;' &&
     '  text-align: left; vertical-align: middle; border: 1px solid #94a3b8; background: #e2e8f0;' &&
     '}' &&
     '.cmp-table td {' &&
-    '  padding: 6px 8px; font-size: 12px; color: #0f172a; vertical-align: middle; border: 1px solid #cbd5e1;' &&
+    '  padding: 4px 6px; font-size: 11px; color: #0f172a; vertical-align: middle; border: 1px solid #cbd5e1;' &&
     '}' &&
     '.cmp-table tbody tr:hover { background: #f8fafc; }' &&
     '.cmp-table tbody tr:nth-child(even) { background: #fafbfc; }' &&
@@ -3947,47 +3995,47 @@ FORM render_html.
     '  box-shadow: inset 0 0 0 1px #94a3b8;' &&
     '}' &&
     '.quote-cell-sel {' &&
-    '  background: #eff6ff !important;' &&
-    '  border-left: 2px solid #2563eb !important; border-right: 2px solid #2563eb !important;' &&
-    '  box-shadow: inset 0 0 0 1px #93c5fd;' &&
+    '  background: #fef9c3 !important;' &&
+    '  border-left: 2px solid #eab308 !important; border-right: 2px solid #eab308 !important;' &&
+    '  box-shadow: inset 0 0 0 1px #fde047;' &&
     '}' &&
     '.quote-cell-l1 {' &&
     '  background: #f0fdf4 !important;' &&
     '  border-left: 2px solid #16a34a !important; border-right: 2px solid #16a34a !important;' &&
     '}' &&
     '.quote-cell-sel.quote-cell-l1 {' &&
-    '  background: #f0fdf4 !important;' &&
-    '  border-left: 2px solid #16a34a !important; border-right: 2px solid #16a34a !important;' &&
-    '  box-shadow: inset 0 0 0 1px #86efac;' &&
+    '  background: #fef9c3 !important;' &&
+    '  border-left: 2px solid #eab308 !important; border-right: 2px solid #eab308 !important;' &&
+    '  box-shadow: inset 0 0 0 1px #fde047;' &&
     '}' &&
-    '.v-hdr-title { font-size: 12px; font-weight: 700; color: #0f172a; line-height: 1.25; }' &&
-    '.v-hdr-sub { font-size: 10px; font-weight: 500; color: #64748b; margin-top: 1px; }' &&
-    '.mat-code { font-size: 12px; font-weight: 700; color: #0f172a; font-family: monospace; }' &&
-    '.mat-desc { font-size: 12px; font-weight: 500; color: #334155; line-height: 1.3; }' &&
-    '.mat-qty { font-size: 12px; font-weight: 700; color: #0f172a; }' &&
-    '.quote-amt { font-size: 13.5px; font-weight: 800; color: #0f172a; letter-spacing: -0.2px; }' &&
-    '.quote-cell-sel .quote-amt { color: #1e40af; }' &&
+    '.v-hdr-title { font-size: 11px; font-weight: 700; color: #0f172a; line-height: 1.2; }' &&
+    '.v-hdr-sub { font-size: 9.5px; font-weight: 500; color: #64748b; margin-top: 1px; }' &&
+    '.mat-code { font-size: 11px; font-weight: 700; color: #0f172a; font-family: monospace; }' &&
+    '.mat-desc { font-size: 11px; font-weight: 500; color: #334155; line-height: 1.2; }' &&
+    '.mat-qty { font-size: 11px; font-weight: 700; color: #0f172a; white-space: nowrap; }' &&
+    '.quote-amt { font-size: 11.5px; font-weight: 800; color: #0f172a; letter-spacing: -0.2px; }' &&
+    '.quote-cell-sel .quote-amt { color: #854d0e; }' &&
     '.quote-cell-l1 .quote-amt { color: #14532d; }' &&
-    '.quote-unit { font-size: 10px; color: #64748b; margin-top: 1px; }' &&
+    '.quote-unit { font-size: 9.5px; color: #64748b; margin-top: 1px; line-height: 1.2; }' &&
     '.rank-lowest {' &&
     '  display: inline-flex; align-items: center; gap: 3px;' &&
     '  background: linear-gradient(135deg, #dcfce7 0%, #bbf7d0 100%);' &&
-    '  color: #14532d; font-size: 9.5px; font-weight: 700;' &&
-    '  padding: 1.5px 6px; border-radius: 10px; border: 1px solid #86efac;' &&
+    '  color: #14532d; font-size: 9px; font-weight: 700;' &&
+    '  padding: 1px 5px; border-radius: 10px; border: 1px solid #86efac;' &&
     '  box-shadow: 0 1px 2px rgba(22,163,74,0.12);' &&
     '}' &&
     '.rank-lowest::before {' &&
-    '  content: ""; width: 5px; height: 5px; border-radius: 50%; background: #16a34a; display: inline-block;' &&
+    '  content: ""; width: 4px; height: 4px; border-radius: 50%; background: #16a34a; display: inline-block;' &&
     '}' &&
     '.rank-other {' &&
-    '  display: inline-block; background: #f1f5f9; color: #64748b; font-size: 9.5px; font-weight: 600;' &&
-    '  padding: 1.5px 6px; border-radius: 10px; border: 1px solid #cbd5e1;' &&
+    '  display: inline-block; background: #f1f5f9; color: #64748b; font-size: 9px; font-weight: 600;' &&
+    '  padding: 1px 5px; border-radius: 10px; border: 1px solid #cbd5e1;' &&
     '}' &&
     '.frt-link-pill {' &&
     '  display: inline-flex; align-items: center; gap: 3px;' &&
-    '  background: #fffbeb; color: #b45309; padding: 1.5px 5px;' &&
-    '  border-radius: 4px; border: 1px solid #fde68a;' &&
-    '  font-size: 10px; font-weight: 600; text-decoration: none;' &&
+    '  background: #fffbeb; color: #b45309; padding: 1px 4px;' &&
+    '  border-radius: 3px; border: 1px solid #fde68a;' &&
+    '  font-size: 9.5px; font-weight: 600; text-decoration: none;' &&
     '  transition: all 0.15s ease;' &&
     '}' &&
     '.frt-link-pill:hover {' &&
@@ -4011,27 +4059,27 @@ FORM render_html.
     '  margin-top: 2px; font-weight: 600;' &&
     '}' &&
     '.tot-label {' &&
-    '  font-size: 11px; font-weight: 800; color: #0f172a; padding: 7px 10px;' &&
+    '  font-size: 10.5px; font-weight: 800; color: #0f172a; padding: 4px 6px;' &&
     '  border: 1px solid #64748b; background: #e2e8f0; text-transform: uppercase; letter-spacing: 0.3px;' &&
     '}' &&
     '.tot-amt {' &&
-    '  font-size: 12.5px; font-weight: 800; color: #0f172a; padding: 7px 10px;' &&
+    '  font-size: 11px; font-weight: 800; color: #0f172a; padding: 4px 6px;' &&
     '  border: 1px solid #64748b; background: #f8fafc; text-align: right;' &&
     '}' &&
     '.tot-min {' &&
-    '  font-size: 12.5px; font-weight: 700; color: #059669; padding: 7px 10px;' &&
+    '  font-size: 11px; font-weight: 700; color: #059669; padding: 4px 6px;' &&
     '  border: 1px solid #64748b; background: #ecfdf5; text-align: right;' &&
     '}' &&
     '.comm-sec-hdr td {' &&
-    '  background: #cbd5e1; font-size: 11px; font-weight: 800; color: #0f172a;' &&
-    '  padding: 7px 10px; text-transform: uppercase; letter-spacing: 0.3px; border: 1px solid #94a3b8;' &&
+    '  background: #cbd5e1; font-size: 10px; font-weight: 800; color: #0f172a;' &&
+    '  padding: 4px 6px; text-transform: uppercase; letter-spacing: 0.3px; border: 1px solid #94a3b8;' &&
     '}' &&
     '.comm-param-label {' &&
-    '  font-size: 11px; font-weight: 600; color: #1e293b; padding: 5px 8px;' &&
+    '  font-size: 10.5px; font-weight: 600; color: #1e293b; padding: 3px 6px;' &&
     '  background: #f8fafc; border: 1px solid #cbd5e1;' &&
     '}' &&
     '.comm-param-val {' &&
-    '  font-size: 11px; color: #0f172a; padding: 5px 8px; border: 1px solid #cbd5e1;' &&
+    '  font-size: 10.5px; color: #0f172a; padding: 3px 6px; border: 1px solid #cbd5e1;' &&
     '}' &&
     '.comm-row-hl td { background: #fefce8; font-weight: 600; border: 1px solid #cbd5e1; }' &&
     '.comm-row-eval td {' &&
@@ -4070,9 +4118,21 @@ FORM render_html.
     ENDIF.
   ENDLOOP.
 
-  DATA: lv_is_comp_approved TYPE abap_bool VALUE abap_false.
+  DATA: lv_is_comp_approved TYPE abap_bool VALUE abap_false,
+        lv_is_comp_in_appr  TYPE abap_bool VALUE abap_false,
+        lv_all_po_done      TYPE abap_bool VALUE abap_false,
+        lv_is_price_locked  TYPE abap_bool VALUE abap_false.
   IF lv_appr_cnt > 0 AND lv_unsub_cnt = 0 AND lv_pend_cnt = 0 AND lv_rej_cnt = 0.
     lv_is_comp_approved = abap_true.
+  ENDIF.
+  IF lv_pend_cnt > 0.
+    lv_is_comp_in_appr = abap_true.
+  ENDIF.
+  IF lines( gt_item_ref ) > 0 AND lv_po_done_cnt = lines( gt_item_ref ).
+    lv_all_po_done = abap_true.
+  ENDIF.
+  IF lv_is_comp_approved = abap_true OR lv_is_comp_in_appr = abap_true OR lv_all_po_done = abap_true.
+    lv_is_price_locked = abap_true.
   ENDIF.
 
   IF gv_is_approver = abap_true.
@@ -4196,6 +4256,17 @@ FORM render_html.
       '  </div>' &&
       '  <span style="font-weight: 700; font-size: 11px; color: #15803d; background: #dcfce7; padding: 2px 8px; border-radius: 4px; border: 1px solid #86efac;">&#128274; Modifications Locked</span>' &&
       '</div>'.
+  ELSEIF lv_is_comp_in_appr = abap_true.
+    lv_appr_lock_banner =
+      '<div style="margin: 6px 0; padding: 8px 12px; background: #fffbeb; border: 1.5px solid #f59e0b;' &&
+      'border-radius: 6px; color: #92400e; display: flex; align-items: center; justify-content: space-between; font-size: 11.5px;">' &&
+      '  <div style="display: flex; align-items: center; gap: 8px;">' &&
+      '    <span style="display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;' &&
+      '          border-radius:50%;background:#f59e0b;color:#ffffff;font-size:12px;font-weight:800;">&#9203;</span>' &&
+      '    <span><strong>Quotation Comparison In Approval:</strong> Price changes (ME47) and rate updates are disabled while pending HOD approval.</span>' &&
+      '  </div>' &&
+      '  <span style="font-weight: 700; font-size: 11px; color: #b45309; background: #fef3c7; padding: 2px 8px; border-radius: 4px; border: 1px solid #fcd34d;">&#128274; Prices Locked</span>' &&
+      '</div>'.
   ENDIF.
 
   lv_html =
@@ -4204,7 +4275,7 @@ FORM render_html.
     '<meta charset="utf-8">' &&
     '<meta http-equiv="X-UA-Compatible" content="IE=edge">' &&
     '<meta name="viewport" content="width=device-width, initial-scale=1.0">' &&
-    '<title>Quotation Price Comparison Dashboard (ZPQC_NEW v3.3)</title>' &&
+    '<title>Quotation Price Comparison Dashboard (ZPQC_NEW v3.4)</title>' &&
     lv_css &&
     '</head><body>' &&
     '<div class="container">' &&
@@ -4237,7 +4308,7 @@ FORM render_html.
         |    <span class="badge-count" style="background:#ecfdf5;color:#065f46;border:1px solid #a7f3d0;">{ lv_done_items_cnt } PO Done</span>|
       ELSE ''
     ) &&
-    '    <span class="badge-count" style="font-size:10px;background:#e2e8f0;color:#334155;">v3.3</span>' &&
+    '    <span class="badge-count" style="font-size:10px;background:#e2e8f0;color:#334155;">v3.4</span>' &&
     |    { lv_appr_badge }| &&
     COND string(
       WHEN gv_is_approver = abap_true THEN
@@ -4259,13 +4330,13 @@ FORM render_html.
         |    <span class="val-summary">Selected: &#8377;{ lv_fmt_sel_mat }</span>|
     ) &&
     COND string(
-      WHEN lv_is_comp_approved = abap_true THEN
-        '    <div class="rate-box" style="background:#f1f5f9;border-color:#cbd5e1;" title="Comparison is Approved - Interest Rate is locked">' &&
+      WHEN lv_is_price_locked = abap_true THEN
+        '    <div class="rate-box" style="background:#f1f5f9;border-color:#cbd5e1;" title="Comparison is In Approval / Approved - Interest Rate is locked">' &&
         '      <span style="font-weight:700;color:#64748b;">&#128274; Rate:</span>' &&
         |      <input type="number" id="inpRate" value="{ p_rate DECIMALS = 2 }" class="rate-input" disabled readonly| &&
-        '             style="background:#e2e8f0;color:#64748b;cursor:not-allowed;border-color:#cbd5e1;" title="Comparison Approved - Rate cannot be changed" />' &&
+        '             style="background:#e2e8f0;color:#64748b;cursor:not-allowed;border-color:#cbd5e1;" title="Rate cannot be changed while in approval or approved" />' &&
         '      <span style="font-weight:700;color:#64748b;">%</span>' &&
-        '      <span class="btn-apply" style="background:#94a3b8;cursor:not-allowed;color:#ffffff;box-shadow:none;" title="Comparison Approved - Modifications locked">&#128274; Locked</span>' &&
+        '      <span class="btn-apply" style="background:#94a3b8;cursor:not-allowed;color:#ffffff;box-shadow:none;" title="Modifications locked">&#128274; Locked</span>' &&
         '    </div>'
       ELSE
         '    <div class="rate-box">' &&
@@ -4291,39 +4362,39 @@ FORM render_html.
     '<div class="table-wrapper">' &&
     '<table class="cmp-table">' &&
     '  <thead><tr>' &&
-    '    <th style="width: 38px; text-align: center; vertical-align: middle;">Sel</th>' &&
-    '    <th style="width: 48px; text-align: center;">Item</th>' &&
-    '    <th style="width: 110px; white-space: nowrap;">Material</th>' &&
-    '    <th style="min-width: 160px;">Material Description</th>' &&
-    '    <th style="width: 75px; text-align: right; white-space: nowrap;">Qty</th>' &&
-    '    <th style="min-width: 140px; background: #f8fafc; color: #334155; border-left: 1px solid #cbd5e1;">' &&
+    '    <th style="width: 30px; text-align: center; vertical-align: middle;">Sel</th>' &&
+    '    <th style="width: 40px; text-align: center;">Item</th>' &&
+    '    <th style="width: 95px; white-space: nowrap;">Material</th>' &&
+    '    <th style="min-width: 130px;">Material Description</th>' &&
+    '    <th style="width: 65px; text-align: right; white-space: nowrap;">Qty</th>' &&
+    '    <th style="min-width: 115px; background: #f8fafc; color: #334155; border-left: 1px solid #cbd5e1;">' &&
     '      <div class="v-hdr-title" style="color: #334155;">Last Purchase Price</div>' &&
     '      <div class="v-hdr-sub" style="color: #64748b;">Previous PO Benchmark</div>' &&
     '    </th>'.
 
   LOOP AT gt_hdr INTO wa_hdr.
     DATA: lv_rfq_link_hdr TYPE string.
-    IF lv_is_comp_approved = abap_true.
-      lv_rfq_link_hdr = |<span style="color:#475569;font-weight:600;" title="Quotation #{ wa_hdr-ebeln } (Approved - Locked)">RFQ #{ wa_hdr-ebeln } &#128274;</span>|.
+    IF lv_is_price_locked = abap_true.
+      lv_rfq_link_hdr = |<span style="color:#475569;font-weight:600;" title="Quotation #{ wa_hdr-ebeln } (Locked during Approval / Approved)">RFQ #{ wa_hdr-ebeln } &#128274;</span>|.
     ELSE.
       lv_rfq_link_hdr = |<a href="SAPEVENT:ME47?ebeln={ wa_hdr-ebeln }" style="color:#2563eb;text-decoration:underline;" title="Maintain quotation dates and pricing in ME47">RFQ #{ wa_hdr-ebeln } &#9998;</a>|.
     ENDIF.
 
     lv_html = lv_html &&
-      '<th style="min-width: 155px;">' &&
+      '<th style="min-width: 135px;">' &&
       |  <div class="v-hdr-title">{ wa_hdr-name1 }</div>| &&
       |  <div class="v-hdr-sub">Vendor { wa_hdr-lifnr } · { lv_rfq_link_hdr }</div>| &&
       '</th>'.
   ENDLOOP.
 
   lv_html = lv_html &&
-    '<th style="min-width: 155px; background: #ecfdf5; color: #065f46; border-left: 2px solid #10b981;">' &&
+    '<th style="min-width: 140px; background: #ecfdf5; color: #065f46; border-left: 2px solid #10b981;">' &&
     '  <div class="v-hdr-title" style="color: #065f46;">System Suggested (L1)</div>' &&
     '  <div class="v-hdr-sub" style="color: #047857;">Lowest Evaluated Quote</div>' &&
     '</th>' &&
-    '<th style="min-width: 165px; background: #eff6ff; color: #1e40af; border-left: 2px solid #3b82f6;">' &&
-    '  <div class="v-hdr-title" style="color: #1e40af;">User Suggested</div>' &&
-    '  <div class="v-hdr-sub" style="color: #2563eb;">Selected Supplier</div>' &&
+    '<th style="min-width: 145px; background: #fef9c3; color: #854d0e; border-left: 2px solid #eab308;">' &&
+    '  <div class="v-hdr-title" style="color: #854d0e;">User Suggested</div>' &&
+    '  <div class="v-hdr-sub" style="color: #a16207;">Selected Supplier</div>' &&
     '</th>' &&
     '  </tr></thead><tbody>'.
 
@@ -4615,19 +4686,27 @@ FORM render_html.
               lv_item_landed  TYPE decfloat34,
               lv_landed_upr   TYPE decfloat34,
               lv_fmt_landed   TYPE string,
-              lv_fmt_lnd_upr  TYPE string.
-        CLEAR: lv_q_frt_html, lv_fmt_q_frt, lv_fmt_landed, lv_fmt_lnd_upr.
-        IF ls_qitem-freight > 0.
+              lv_fmt_lnd_upr  TYPE string,
+              lv_fmt_disc     TYPE string,
+              lv_disc_html    TYPE string,
+              lv_gross_upr    TYPE decfloat34.
+        CLEAR: lv_q_frt_html, lv_fmt_q_frt, lv_fmt_landed, lv_fmt_lnd_upr, lv_fmt_disc, lv_disc_html.
+        IF ls_qitem-freight <> 0.
           PERFORM format_inr USING ls_qitem-freight CHANGING lv_fmt_q_frt.
           lv_q_frt_html =
             |<div style="margin-top: 2px;">| &&
             |  <a href="SAPEVENT:SHOW_ITEM_FREIGHT?item={ ls_item-ebelp }" class="frt-link-pill"| &&
             |     title="Click to view freight conditions breakdown for this item">+&#8377;{ lv_fmt_q_frt } Delivery &#128269;</a>| &&
             |</div>|.
+        ENDIF.
+
+        lv_gross_upr = lv_uprice + ls_qitem-discount.
+        PERFORM format_inr USING lv_gross_upr CHANGING lv_fmt_upr.
+        IF ls_qitem-discount > 0.
+          PERFORM format_inr USING ls_qitem-discount CHANGING lv_fmt_disc.
+          lv_disc_html = |<div class="quote-unit" style="color:#047857;">Discount: -&#8377;{ lv_fmt_disc } / { ls_item-meins }</div>|.
         ELSE.
-          lv_q_frt_html =
-            '<div style="font-size: 10px; color: #94a3b8; font-style: italic; margin-top: 2px;"' &&
-            ' title="Delivery cost not maintained">Delivery: &#8212;</div>'.
+          lv_disc_html = '<div class="quote-unit" style="color:#94a3b8;">Discount: &#8212;</div>'.
         ENDIF.
 
         lv_item_landed = lv_item_total + ls_qitem-freight.
@@ -4642,13 +4721,13 @@ FORM render_html.
         lv_html = lv_html &&
           |<td{ lv_td_cls }>| &&
           '  <div style="display: flex; justify-content: space-between; align-items: baseline; gap: 4px;">' &&
-          |    <span class="quote-amt">&#8377;{ lv_fmt_tot }</span>| &&
+          |    <span class="quote-amt">&#8377;{ lv_fmt_upr } <span style="font-size:10px;font-weight:500;color:#64748b;">/ { ls_item-meins }</span></span>| &&
           |    { lv_rank_pill }| &&
           '  </div>' &&
-          |  <div class="quote-unit">Rate: &#8377;{ lv_fmt_upr } / { ls_item-meins }</div>| &&
+          lv_disc_html &&
           lv_q_frt_html &&
           |  <div style="font-size: 10.5px; font-weight: 700; color: #0f172a; margin-top: 2px; padding-top: 2px; border-top: 1px dashed #cbd5e1;"| &&
-          |       title="Landed Price per { ls_item-meins } = (Basic + Delivery) / Qty">| &&
+          |       title="Landed Cost Price per { ls_item-meins }">| &&
           |    Landed Price: &#8377;{ lv_fmt_lnd_upr } / { ls_item-meins }| &&
           |  </div>| &&
           |  <div style="margin-top: 4px;">{ lv_pill_action }</div>| &&
@@ -4656,7 +4735,7 @@ FORM render_html.
 
       ELSEIF sy-subrc = 0.
         DATA: lv_m47_link TYPE string.
-        IF ls_item-appr_status = 'X' OR lv_is_comp_approved = abap_true.
+        IF ls_item-appr_status = 'X' OR ( ls_item-user_pref = 'X' AND ls_item-appr_status <> 'R' ) OR lv_is_price_locked = abap_true.
           lv_m47_link = '<div class="no-price-sub" style="color:#94a3b8;font-size:9.5px;margin-top:2px;">&#128274; Locked</div>'.
         ELSE.
           lv_m47_link = |<a href="SAPEVENT:ME47?ebeln={ ls_qitem-ebeln }" class="no-price-link">&#9998; Maintain ME47</a>|.
@@ -4684,22 +4763,30 @@ FORM render_html.
           lv_l1_landed      TYPE decfloat34,
           lv_l1_lnd_upr     TYPE decfloat34,
           lv_fmt_l1_landed  TYPE string,
-          lv_fmt_l1_lnd_upr TYPE string.
-    CLEAR: lv_l1_frt_html, lv_fmt_l1_frt, lv_fmt_l1_landed, lv_fmt_l1_lnd_upr.
-    IF ls_item-l1_upr_amt > 0.
-      PERFORM format_inr USING ls_item-l1_upr_amt CHANGING lv_fmt_l1_upr.
+          lv_fmt_l1_lnd_upr TYPE string,
+          lv_fmt_l1_disc    TYPE string,
+          lv_l1_disc_html   TYPE string,
+          lv_l1_gross_upr   TYPE decfloat34.
+    CLEAR: lv_l1_frt_html, lv_fmt_l1_frt, lv_fmt_l1_landed, lv_fmt_l1_lnd_upr, lv_fmt_l1_disc, lv_l1_disc_html.
+    lv_l1_gross_upr = ls_item-l1_upr_amt + ls_item-l1_discount.
+    IF lv_l1_gross_upr > 0.
+      PERFORM format_inr USING lv_l1_gross_upr CHANGING lv_fmt_l1_upr.
     ELSE.
       lv_fmt_l1_upr = '—'.
     ENDIF.
-    IF ls_item-l1_freight > 0.
+    IF ls_item-l1_discount > 0.
+      PERFORM format_inr USING ls_item-l1_discount CHANGING lv_fmt_l1_disc.
+      lv_l1_disc_html = |<div class="quote-unit" style="color:#047857;">Discount: -&#8377;{ lv_fmt_l1_disc } / { ls_item-meins }</div>|.
+    ELSE.
+      lv_l1_disc_html = '<div class="quote-unit" style="color:#94a3b8;">Discount: &#8212;</div>'.
+    ENDIF.
+    IF ls_item-l1_freight <> 0.
       PERFORM format_inr USING ls_item-l1_freight CHANGING lv_fmt_l1_frt.
       lv_l1_frt_html =
         |<div style="font-size: 10px; color: #047857; font-weight: 600;">| &&
         |  <a href="SAPEVENT:SHOW_ITEM_FREIGHT?item={ ls_item-ebelp }" style="color: #047857; text-decoration: none;"| &&
         |     title="Click to view freight conditions breakdown">+&#8377;{ lv_fmt_l1_frt } Delivery &#128269;</a>| &&
         |</div>|.
-    ELSE.
-      lv_l1_frt_html = '<div style="font-size: 10px; color: #94a3b8; font-style: italic;">Delivery: &#8212;</div>'.
     ENDIF.
 
     lv_l1_landed = ls_item-l1_tot_amt + ls_item-l1_freight.
@@ -4715,10 +4802,10 @@ FORM render_html.
       |  <div style="font-weight: 700; font-size: 12px; color: #065f46;">{ ls_item-l1_name1 }</div>| &&
       |  <div style="font-size: 10px; color: #047857;">RFQ #{ ls_item-l1_ebeln }</div>| &&
       '  <div style="display: flex; justify-content: space-between; align-items: baseline; margin-top: 2px;">' &&
-      |    <span style="font-weight: 700; font-size: 12px; color: #15803d;">&#8377;{ lv_fmt_min }</span>| &&
+      |    <span style="font-weight: 700; font-size: 12px; color: #15803d;">&#8377;{ lv_fmt_l1_upr } <span style="font-size:10px;font-weight:500;">/ { ls_item-meins }</span></span>| &&
       '    <span class="rank-lowest">L1 · Lowest</span>' &&
       '  </div>' &&
-      |  <div class="quote-unit">Rate: &#8377;{ lv_fmt_l1_upr } / { ls_item-meins }</div>| &&
+      lv_l1_disc_html &&
       lv_l1_frt_html &&
       |  <div style="font-size: 10.5px; font-weight: 700; color: #065f46; margin-top: 2px; padding-top: 2px; border-top: 1px dashed #86efac;">| &&
       |    Landed Price: &#8377;{ lv_fmt_l1_lnd_upr } / { ls_item-meins }| &&
@@ -4735,19 +4822,26 @@ FORM render_html.
             lv_sel_landed    TYPE decfloat34,
             lv_sel_lnd_upr   TYPE decfloat34,
             lv_fmt_s_landed  TYPE string,
-            lv_fmt_s_lnd_upr TYPE string.
-      CLEAR: lv_s_frt_html, lv_fmt_s_frt, lv_fmt_s_landed, lv_fmt_s_lnd_upr.
+            lv_fmt_s_lnd_upr TYPE string,
+            lv_fmt_s_disc    TYPE string,
+            lv_s_gross_upr   TYPE decfloat34.
+      CLEAR: lv_s_frt_html, lv_fmt_s_frt, lv_fmt_s_landed, lv_fmt_s_lnd_upr, lv_fmt_s_disc.
       PERFORM format_inr USING ls_item-sel_tot_amt CHANGING lv_fmt_s_tot.
-      PERFORM format_inr USING ls_item-sel_upr_amt CHANGING lv_fmt_s_upr.
-      IF ls_item-sel_freight > 0.
+      lv_s_gross_upr = ls_item-sel_upr_amt + ls_item-sel_discount.
+      PERFORM format_inr USING lv_s_gross_upr CHANGING lv_fmt_s_upr.
+      IF ls_item-sel_discount > 0.
+        PERFORM format_inr USING ls_item-sel_discount CHANGING lv_fmt_s_disc.
+        lv_s_frt_html = |<div class="quote-unit" style="color:#047857;">Discount: -&#8377;{ lv_fmt_s_disc } / { ls_item-meins }</div>|.
+      ELSE.
+        lv_s_frt_html = '<div class="quote-unit" style="color:#94a3b8;">Discount: &#8212;</div>'.
+      ENDIF.
+      IF ls_item-sel_freight <> 0.
         PERFORM format_inr USING ls_item-sel_freight CHANGING lv_fmt_s_frt.
-        lv_s_frt_html =
+        lv_s_frt_html = lv_s_frt_html &&
           |<div style="font-size: 10px; color: #1e40af; font-weight: 600;">| &&
           |  <a href="SAPEVENT:SHOW_ITEM_FREIGHT?item={ ls_item-ebelp }" style="color: #1e40af; text-decoration: none;"| &&
           |     title="Click to view freight conditions breakdown">+&#8377;{ lv_fmt_s_frt } Delivery &#128269;</a>| &&
           |</div>|.
-      ELSE.
-        lv_s_frt_html = '<div style="font-size: 10px; color: #94a3b8; font-style: italic;">Delivery: &#8212;</div>'.
       ENDIF.
 
       lv_sel_landed = ls_item-sel_tot_amt + ls_item-sel_freight.
@@ -4755,7 +4849,7 @@ FORM render_html.
       PERFORM format_inr USING lv_sel_landed  CHANGING lv_fmt_s_landed.
       PERFORM format_inr USING lv_sel_lnd_upr CHANGING lv_fmt_s_lnd_upr.
       lv_s_frt_html = lv_s_frt_html &&
-        |<div style="font-size: 10.5px; font-weight: 700; color: #1e3a8a; margin-top: 2px; padding-top: 2px; border-top: 1px dashed #93c5fd;">| &&
+        |<div style="font-size: 10px; font-weight: 700; color: #854d0e; margin-top: 2px; padding-top: 2px; border-top: 1px dashed #eab308;">| &&
         |  Landed Price: &#8377;{ lv_fmt_s_lnd_upr } / { ls_item-meins }| &&
         |</div>|.
 
@@ -4926,7 +5020,7 @@ FORM render_html.
         ENDIF.
 
       ELSE.
-        lv_cell_bg = 'background: #eff6ff; border-left: 2px solid #3b82f6;'.
+        lv_cell_bg = 'background: #fef9c3; border-left: 2px solid #eab308;'.
         lv_item_appr_html =
           '<div style="display:flex;align-items:center;gap:6px;margin-top:4px;">' &&
           '  <span style="background:#64748b;color:#ffffff;padding:2px 8px;border-radius:3px;font-weight:600;font-size:10px;">' &&
@@ -4937,13 +5031,12 @@ FORM render_html.
 
       lv_html = lv_html &&
         |<td style="{ lv_cell_bg }">| &&
-        |  <div style="font-weight: 700; font-size: 12px; color: #1e40af;">{ ls_item-sel_name1 }</div>| &&
-        |  <div style="font-size: 10px; color: #2563eb;">RFQ #{ ls_item-sel_ebeln }</div>| &&
+        |  <div style="font-weight: 700; font-size: 11px; color: #854d0e;">{ ls_item-sel_name1 }</div>| &&
+        |  <div style="font-size: 9.5px; color: #a16207;">RFQ #{ ls_item-sel_ebeln }</div>| &&
         '  <div style="display: flex; justify-content: space-between; align-items: baseline; margin-top: 2px;">' &&
-        |    <span style="font-weight: 700; font-size: 12px; color: #0f172a;">&#8377;{ lv_fmt_s_tot }</span>| &&
+        |    <span style="font-weight: 700; font-size: 12px; color: #0f172a;">&#8377;{ lv_fmt_s_upr } <span style="font-size:10px;font-weight:500;color:#64748b;">/ { ls_item-meins }</span></span>| &&
         |    { lv_var_badge }| &&
         '  </div>' &&
-        |  <div class="quote-unit">Rate: &#8377;{ lv_fmt_s_upr } / { ls_item-meins }</div>| &&
         lv_s_frt_html &&
         lv_remark_html &&
         lv_appr_rem_html &&
@@ -5018,7 +5111,7 @@ FORM render_html.
 
   lv_html = lv_html &&
     |  <td class="tot-min" style="border-left: 2px solid #10b981; font-weight: 600; color: #047857;">&#8377;{ lv_fmt_l1_mat }</td>| &&
-    |  <td class="tot-amt" style="border-left: 2px solid #3b82f6; color: #1e40af; font-weight: 600;">&#8377;{ lv_fmt_sel_mat }</td>| &&
+    |  <td class="tot-amt" style="border-left: 2px solid #eab308; background: #fefce8; color: #854d0e; font-weight: 600;">&#8377;{ lv_fmt_sel_mat }</td>| &&
     '</tr>'.
 
   " 2. Total Delivery Cost Row (Individual row down side!)
@@ -5068,7 +5161,7 @@ FORM render_html.
 
   lv_html = lv_html &&
     |  <td class="tot-min" style="border-left: 2px solid #10b981; font-weight: 700; color: #047857;">{ lv_l1_frt_disp }</td>| &&
-    |  <td class="tot-amt" style="border-left: 2px solid #3b82f6; color: #1e40af; font-weight: 700;">{ lv_sel_frt_disp }</td>| &&
+    |  <td class="tot-amt" style="border-left: 2px solid #eab308; background: #fefce8; color: #854d0e; font-weight: 700;">{ lv_sel_frt_disp }</td>| &&
     '</tr>'.
 
   " 3. Total Quotation Amount Row (Landed Grand Total)
@@ -5100,7 +5193,7 @@ FORM render_html.
 
   lv_html = lv_html &&
     |  <td class="tot-min" style="border-left: 2px solid #10b981; font-weight: 800; font-size: 13px; color: #15803d;">&#8377;{ lv_fmt_l1_grand }</td>| &&
-    |  <td class="tot-amt" style="border-left: 2px solid #3b82f6; font-weight: 800; font-size: 13px; color: #2563eb;">&#8377;{ lv_fmt_sel_tot }</td>| &&
+    |  <td class="tot-amt" style="border-left: 2px solid #eab308; background: #fefce8; font-weight: 800; font-size: 11.5px; color: #854d0e;">&#8377;{ lv_fmt_sel_tot }</td>| &&
     '</tr>'.
 
   " Commercial Evaluation & Financing Section (Unified in single table)
@@ -5290,7 +5383,7 @@ FORM render_html.
   lv_html = lv_html &&
     '</div>' &&
     '<script>' &&
-    |var gIsComparisonApproved = { COND string( WHEN lv_is_comp_approved = abap_true THEN 'true' ELSE 'false' ) };| &&
+    |var gIsComparisonApproved = { COND string( WHEN lv_is_price_locked = abap_true THEN 'true' ELSE 'false' ) };| &&
     |var gVendorData = [{ lv_vdata_js }];| &&
     'function formatInr(val) {' &&
     '  if (isNaN(val)) return "0.00";' &&
@@ -5340,14 +5433,7 @@ FORM render_html.
     '      if (cellL) cellL.innerHTML = "<span style=\"color:#dc2626;\"><strong>No Price</strong></span>";' &&
     '      continue;' &&
     '    }' &&
-    '    var calcDays = 0;' &&
-    '    if (hasDiff) {' &&
-    '      calcDays = maxDays - (v.creditDays || 0);' &&
-    '    } else if (v.creditDays > 0) {' &&
-    '      calcDays = v.creditDays;' &&
-    '    } else {' &&
-    '      calcDays = 30;' &&
-    '    }' &&
+    '    var calcDays = hasDiff ? (maxDays - (v.creditDays || 0)) : 0;' &&
     '    var intr = (rate / 100 / 365) * calcDays * v.totAmt;' &&
     '    var landed = v.totAmt + intr;' &&
     '    if (!minFound || landed < minLanded) {' &&
@@ -6202,13 +6288,22 @@ FORM handle_html_action USING pv_action  TYPE any
       MESSAGE 'Quotation comparison data refreshed successfully.' TYPE 'S'.
 
     WHEN 'SET_RATE'.
-      DATA: lv_is_appr_rate TYPE abap_bool VALUE abap_false.
-      LOOP AT gt_item_ref TRANSPORTING NO FIELDS WHERE appr_status = 'X'.
+      DATA: lv_is_appr_rate TYPE abap_bool VALUE abap_false,
+            lv_open_rate_po TYPE i VALUE 0.
+      LOOP AT gt_item_ref TRANSPORTING NO FIELDS WHERE po_number IS INITIAL.
+        lv_open_rate_po = lv_open_rate_po + 1.
+      ENDLOOP.
+      IF gt_item_ref IS NOT INITIAL AND lv_open_rate_po = 0.
+        MESSAGE 'Purchase Order already created for all items. Interest rate is locked.' TYPE 'W'.
+        RETURN.
+      ENDIF.
+      LOOP AT gt_item_ref TRANSPORTING NO FIELDS
+        WHERE appr_status = 'X' OR ( user_pref = 'X' AND appr_status <> 'R' ).
         lv_is_appr_rate = abap_true.
         EXIT.
       ENDLOOP.
       IF lv_is_appr_rate = abap_true.
-        MESSAGE 'Quotation comparison is approved. Commercial parameters and interest rate are locked.' TYPE 'W'.
+        MESSAGE 'Quotation comparison is in approval / approved. Commercial parameters and interest rate are locked.' TYPE 'W'.
         RETURN.
       ENDIF.
 
@@ -6633,6 +6728,7 @@ FORM init_approval_status.
           <fs_iref>-sel_zterm   = ls_rfq_rst-zterm.
           <fs_iref>-sel_inco1       = ls_rfq_rst-inco1.
           <fs_iref>-sel_freight     = ls_rfq_rst-freight.
+          <fs_iref>-sel_discount    = ls_rfq_rst-discount.
           <fs_iref>-sel_frt_details = ls_rfq_rst-frt_details.
           IF ls_rfq_rst-bukrs IS NOT INITIAL. <fs_iref>-bukrs = ls_rfq_rst-bukrs. ENDIF.
           IF ls_rfq_rst-ekorg IS NOT INITIAL. <fs_iref>-ekorg = ls_rfq_rst-ekorg. ENDIF.
@@ -6674,6 +6770,7 @@ FORM init_approval_status.
         <fs_iref>-sel_zterm       = <fs_iref>-l1_zterm.
         <fs_iref>-sel_inco1       = <fs_iref>-l1_inco1.
         <fs_iref>-sel_freight     = <fs_iref>-l1_freight.
+        <fs_iref>-sel_discount    = <fs_iref>-l1_discount.
         <fs_iref>-sel_frt_details = <fs_iref>-l1_frt_details.
         <fs_iref>-sel_tot_amt     = <fs_iref>-l1_tot_amt.
         <fs_iref>-sel_upr_amt     = <fs_iref>-l1_upr_amt.
