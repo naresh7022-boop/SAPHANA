@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>QC Sample Collection (ZPPLIS_RF) - Web UI &amp; WebGUI Launcher</title>
+  <style>
+    :root {
+      --sap-brand: #0070f2;
+      --sap-bg: #f5f6f7;
+      --sap-card: #ffffff;
+      --sap-text: #1d2d3e;
+      --sap-muted: #556b82;
+      --sap-border: #d9e0e6;
+      --sap-success: #107e3e;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: '72', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      background: var(--sap-bg);
+      color: var(--sap-text);
+      padding: 24px;
+      line-height: 1.5;
+    }
+    .wrap { max-width: 920px; margin: 0 auto; display: grid; gap: 16px; }
+    .card {
+      background: var(--sap-card);
+      border: 1px solid var(--sap-border);
+      border-radius: 12px;
+      padding: 20px;
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.05);
+    }
+    h1 { font-size: 20px; margin-bottom: 6px; }
+    h2 { font-size: 16px; margin-bottom: 10px; }
+    p.sub { color: var(--sap-muted); font-size: 14px; }
+    .badge {
+      display: inline-block;
+      background: #e8f5e9;
+      color: var(--sap-success);
+      border: 1px solid #b7dfc0;
+      padding: 2px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      margin-bottom: 10px;
+    }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; }
+    .url-box {
+      background: #f8fafc;
+      border: 1px solid var(--sap-border);
+      border-radius: 8px;
+      padding: 10px 12px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 12px;
+      word-break: break-all;
+      margin: 10px 0 14px;
+    }
+    .btn {
+      display: inline-block;
+      background: var(--sap-brand);
+      color: #ffffff;
+      text-decoration: none;
+      padding: 10px 16px;
+      border-radius: 8px;
+      font-size: 14px;
+      font-weight: 600;
+    }
+    .btn.secondary {
+      background: #ffffff;
+      color: var(--sap-brand);
+      border: 1px solid var(--sap-brand);
+    }
+    .meta-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    .meta-table td { padding: 6px 8px; border-bottom: 1px solid #eef1f4; }
+    .meta-table td:first-child { color: var(--sap-muted); width: 200px; font-weight: 600; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="card">
+      <span class="badge">SAP S/4HANA DS4 / Client 220 &bull; Active</span>
+      <h1>QC Sample Collection &mdash; T-Code <code>ZPPLIS_RF</code> &amp; Fiori Web UI</h1>
+      <p class="sub">Recreated from <code>ZPPLIS</code> (<code>ZPP_P_ILS</code>) with RF barcode scanning and &radic;N + 1 sampling validation.</p>
+    </div>
+
+    <div class="grid">
+      <div class="card">
+        <h2>1. SAP WebGUI &mdash; Honeywell CT70 Mobile Fit (T-Code: <code>ZPPLIS_RF</code>)</h2>
+        <p class="sub">Sized to 38 cols portrait (<code>6.0&quot; 2280&times;1080</code> CT70 screen) with DataWedge Enter/Tab scan support.</p>
+        <div class="url-box">https://172.27.100.32:44300/sap/bc/gui/sap/its/webgui?sap-client=220&amp;sap-theme=sap_horizon&amp;~transaction=ZPPLIS_RF</div>
+        <a class="btn" href="https://172.27.100.32:44300/sap/bc/gui/sap/its/webgui?sap-client=220&sap-theme=sap_horizon&~transaction=ZPPLIS_RF" target="_blank" rel="noopener">Launch WebGUI (CT70)</a>
+      </div>
+
+      <div class="card">
+        <h2>2. SAP WebGUI (Pre-filled User <code>NARESH</code>)</h2>
+        <p class="sub">Direct WebGUI URL with client <code>220</code> and user <code>NARESH</code> pre-populated.</p>
+        <div class="url-box">https://172.27.100.32:44300/sap/bc/gui/sap/its/webgui?sap-client=220&amp;sap-user=NARESH&amp;~transaction=ZPPLIS_RF</div>
+        <a class="btn secondary" href="https://172.27.100.32:44300/sap/bc/gui/sap/its/webgui?sap-client=220&sap-user=NARESH&~transaction=ZPPLIS_RF" target="_blank" rel="noopener">Launch as NARESH</a>
+      </div>
+
+      <div class="card">
+        <h2>3. SAPUI5 Fiori Horizon Mobile RF App</h2>
+        <p class="sub">Mobile-first barcode scanner UI (<code>webapp/index.html</code>) served via <code>npm start</code> (UI5 CLI).</p>
+        <div class="url-box">http://localhost:8080/index.html</div>
+        <a class="btn" href="http://localhost:8080/index.html" target="_blank" rel="noopener">Open SAPUI5 RF Web UI</a>
+      </div>
+
+      <div class="card">
+        <h2>4. SAP Backend JSON Endpoint (<code>ZCL_ZPP_P_ILS_RF</code>)</h2>
+        <p class="sub">SICF HTTP handler endpoint reusing <code>ZPP_P_ILS</code> logic for the SAPUI5 app.</p>
+        <div class="url-box">https://172.27.100.32:44300/sap/bc/zqc_sample_rf?sap-client=220&amp;lot=10000005780</div>
+        <a class="btn secondary" href="https://172.27.100.32:44300/sap/bc/zqc_sample_rf?sap-client=220&lot=10000005780" target="_blank" rel="noopener">Test Endpoint</a>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Registered SAP Objects (DS4 / 220)</h2>
+      <table class="meta-table">
+        <tr><td>Transaction Code</td><td><code>ZPPLIS_RF</code> (<code>S_WEBGUI = '1'</code>, Initial Screen <code>9001</code>)</td></tr>
+        <tr><td>Module Pool Program</td><td><code>ZPP_P_ILS_RF</code> (Recreated from <code>ZPP_P_ILS</code>)</td></tr>
+        <tr><td>HTTP / Reuse Class</td><td><code>ZCL_ZPP_P_ILS_RF</code> (<code>IF_HTTP_EXTENSION</code>)</td></tr>
+        <tr><td>SAPUI5 App Namespace</td><td><code>com.genesis.qcsample</code> (<code>webapp/</code>)</td></tr>
+      </table>
+    </div>
+  </div>
+</body>
+</html>

@@ -252,7 +252,7 @@ FORM create_screen_0100 USING iv_prog TYPE trdir-name.
   ls_header-descript   = 'RF Reservation/TR Transfer Selection'.
   ls_header-type       = 'N'.
   ls_header-lines      = 21.
-  ls_header-columns    = 40.
+  ls_header-columns    = 80.
 
   " Root Container
   CLEAR lt_containers.
@@ -261,7 +261,7 @@ FORM create_screen_0100 USING iv_prog TYPE trdir-name.
   ls_cont-name   = 'SCREEN'.
   ls_cont-line   = 1.
   ls_cont-column = 1.
-  ls_cont-length = 40.
+  ls_cont-length = 80.
   ls_cont-height = 21.
   APPEND ls_cont TO lt_containers.
 
@@ -305,12 +305,13 @@ FORM create_screen_0100 USING iv_prog TYPE trdir-name.
   PERFORM add_text_field TABLES lt_fields USING 'TXT_DOC' 'Doc Num  :' 7 2 10.
   PERFORM add_template_field TABLES lt_fields USING 'G_SCR0100-DOC_NUM' 7 13 10 'X' 'X' ' '.
 
-  " Message Field
-  PERFORM add_template_field TABLES lt_fields USING 'G_SCR0100-MSG' 9 2 38 ' ' 'X' 'X'.
+  " Message Fields (2 lines x 76 chars = 152 chars visible on screen)
+  PERFORM add_template_field TABLES lt_fields USING 'G_SCR0100-MSG'  9  2 76 ' ' 'X' 'X'.
+  PERFORM add_template_field TABLES lt_fields USING 'G_SCR0100-MSG2' 10 2 76 ' ' 'X' 'X'.
 
   " Action Buttons
-  PERFORM add_push_button TABLES lt_fields USING 'BTN_EXEC' 'Process [Enter]' 'ENTR' 11 2 16.
-  PERFORM add_push_button TABLES lt_fields USING 'BTN_EXIT' 'Exit [F3]' 'EXIT' 11 20 12.
+  PERFORM add_push_button TABLES lt_fields USING 'BTN_EXEC' 'Process [Enter]' 'ENTR' 12 2 16.
+  PERFORM add_push_button TABLES lt_fields USING 'BTN_EXIT' 'Exit [F3]' 'EXIT' 12 20 12.
 
   " Flow Logic
   CLEAR lt_flow.
@@ -374,8 +375,8 @@ FORM create_screen_0200 USING iv_prog TYPE trdir-name.
   ls_header-language   = 'E'.
   ls_header-descript   = 'RF Reservation/TR Transfer Item Execution'.
   ls_header-type       = 'N'.
-  ls_header-lines      = 21.
-  ls_header-columns    = 40.
+  ls_header-lines      = 22.
+  ls_header-columns    = 80.
 
   CLEAR lt_containers.
   CLEAR ls_cont.
@@ -383,8 +384,8 @@ FORM create_screen_0200 USING iv_prog TYPE trdir-name.
   ls_cont-name   = 'SCREEN'.
   ls_cont-line   = 1.
   ls_cont-column = 1.
-  ls_cont-length = 40.
-  ls_cont-height = 21.
+  ls_cont-length = 80.
+  ls_cont-height = 22.
   APPEND ls_cont TO lt_containers.
 
   CLEAR lt_fields.
@@ -428,35 +429,42 @@ FORM create_screen_0200 USING iv_prog TYPE trdir-name.
   PERFORM add_template_field TABLES lt_fields USING 'G_SCR0200-OPEN_QTY' 5 23 9 ' ' 'X' 'X'.
   PERFORM add_template_field TABLES lt_fields USING 'G_SCR0200-MEINS' 5 33 3 ' ' 'X' 'X'.
 
-  " Row 7: Src Bin: [VLTYP] [VLPLA]
+  " Row 7: Src Bin: [VLTYP] [VLPLA]  SU: [LENUM_DISP]
   PERFORM add_text_field TABLES lt_fields USING 'TXT_SBIN' 'Src Bin:' 7 2 8.
   PERFORM add_template_field TABLES lt_fields USING 'G_SCR0200-VLTYP_DISP' 7 11 3 ' ' 'X' 'X'.
   PERFORM add_template_field TABLES lt_fields USING 'G_SCR0200-VLPLA_DISP' 7 15 10 ' ' 'X' 'X'.
+  PERFORM add_text_field TABLES lt_fields USING 'TXT_SU' 'SU:' 7 27 3.
+  PERFORM add_template_field TABLES lt_fields USING 'G_SCR0200-LENUM_DISP' 7 31 20 ' ' 'X' 'X'.
 
   " Row 9: Dynamic Scan Label [SCAN_LBL]: [EXIDV_SCAN]
   PERFORM add_template_field TABLES lt_fields USING 'G_SCR0200-SCAN_LBL' 9 2 11 ' ' 'X' 'X'.
   PERFORM add_template_field TABLES lt_fields USING 'G_SCR0200-EXIDV_SCAN' 9 14 20 'X' 'X' ' '.
 
-  " Row 11: Batch: [CHARG] Ser: [CNT]
+  " Row 11: Batch: [CHARG] Ser: [SER_COUNT]
   PERFORM add_text_field TABLES lt_fields USING 'TXT_SBAT' 'Batch   :' 11 2 9.
   PERFORM add_template_field TABLES lt_fields USING 'G_SCR0200-CHARG_DISP' 11 12 10 ' ' 'X' 'X'.
   PERFORM add_text_field TABLES lt_fields USING 'TXT_SSER' 'Ser:' 11 24 4.
-  PERFORM add_template_field TABLES lt_fields USING 'G_SCR0200-SER_COUNT' 11 29 4 ' ' 'X' 'X'.
+  PERFORM add_template_field TABLES lt_fields USING 'G_SCR0200-SER_COUNT' 11 29 18 ' ' 'X' 'X'.
+
+  " Row 12: Scanned Queue
+  PERFORM add_text_field TABLES lt_fields USING 'TXT_SCNL' 'Scanned :' 12 2 9.
+  PERFORM add_template_field TABLES lt_fields USING 'G_SCR0200-SCAN_LIST' 12 12 66 ' ' 'X' 'X'.
 
   " Row 13: Qty: [POST_QTY]
   PERFORM add_text_field TABLES lt_fields USING 'TXT_SQTY' 'Qty     :' 13 2 9.
   PERFORM add_template_field TABLES lt_fields USING 'G_SCR0200-POST_QTY' 13 12 13 'X' 'X' ' '.
 
-  " Row 15: Status Msg
-  PERFORM add_template_field TABLES lt_fields USING 'G_SCR0200-STATUS_MSG' 15 2 38 ' ' 'X' 'X'.
+  " Row 15 & 16: Full Status / Error Msg (2 x 76 chars = 152 chars on screen)
+  PERFORM add_template_field TABLES lt_fields USING 'G_SCR0200-STATUS_MSG'  15 2 76 ' ' 'X' 'X'.
+  PERFORM add_template_field TABLES lt_fields USING 'G_SCR0200-STATUS_MSG2' 16 2 76 ' ' 'X' 'X'.
 
-  " Action Buttons Row 17 & 19
-  PERFORM add_push_button TABLES lt_fields USING 'BTN_POST' 'Post' 'POST' 17 2 7.
-  PERFORM add_push_button TABLES lt_fields USING 'BTN_PREV' 'Prev' 'PREV' 17 10 7.
-  PERFORM add_push_button TABLES lt_fields USING 'BTN_NEXT' 'Next' 'NEXT' 17 18 7.
-  PERFORM add_push_button TABLES lt_fields USING 'BTN_BACK' 'Back' 'BACK' 17 26 7.
-  PERFORM add_push_button TABLES lt_fields USING 'BTN_SER' 'Serials' 'SERN' 19 2 12.
-  PERFORM add_push_button TABLES lt_fields USING 'BTN_BINS' 'Stock Bins' 'BINS' 19 16 14.
+  " Action Buttons Row 18 & 20
+  PERFORM add_push_button TABLES lt_fields USING 'BTN_POST' 'Post' 'POST' 18 2 7.
+  PERFORM add_push_button TABLES lt_fields USING 'BTN_PREV' 'Prev' 'PREV' 18 10 7.
+  PERFORM add_push_button TABLES lt_fields USING 'BTN_NEXT' 'Next' 'NEXT' 18 18 7.
+  PERFORM add_push_button TABLES lt_fields USING 'BTN_BACK' 'Back' 'BACK' 18 26 7.
+  PERFORM add_push_button TABLES lt_fields USING 'BTN_SER' 'Serials' 'SERN' 20 2 12.
+  PERFORM add_push_button TABLES lt_fields USING 'BTN_BINS' 'Stock Bins' 'BINS' 20 16 14.
 
   " Flow logic
   CLEAR lt_flow.

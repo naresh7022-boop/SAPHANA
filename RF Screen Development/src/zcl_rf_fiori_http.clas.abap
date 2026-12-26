@@ -425,7 +425,7 @@ CLASS zcl_rf_fiori_http IMPLEMENTATION.
     APPEND '.kv-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;font-size:13px;margin-top:8px}' TO lt_h.
     APPEND '.kv{background:#f8fafc;border-radius:8px;padding:8px 10px;border:1px solid #edf1f5}' TO lt_h.
     APPEND '.kv span{display:block;font-size:11px;color:var(--mut)}.kv strong{font-size:13px;color:var(--text);word-break:break-all}' TO lt_h.
-    APPEND '.msg{display:none;padding:10px 12px;border-radius:8px;font-size:13px;font-weight:600;margin-bottom:10px;border-left:4px solid}' TO lt_h.
+    APPEND '.msg{display:none;padding:10px 12px;border-radius:8px;font-size:13px;font-weight:600;margin-bottom:10px;border-left:4px solid;word-break:break-word;white-space:pre-wrap}' TO lt_h.
     APPEND '.msg.show{display:block}.msg.ok{background:var(--okbg);color:var(--ok);border-color:var(--ok)}' TO lt_h.
     APPEND '.msg.err{background:var(--errbg);color:var(--err);border-color:var(--err)}' TO lt_h.
     APPEND '.msg.info{background:var(--pril);color:var(--pri);border-color:var(--pri)}' TO lt_h.

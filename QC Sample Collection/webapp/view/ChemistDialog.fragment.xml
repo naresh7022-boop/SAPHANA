@@ -1,0 +1,52 @@
+<core:FragmentDefinition
+	xmlns="sap.m"
+	xmlns:core="sap.ui.core"
+	xmlns:form="sap.ui.layout.form">
+	<Dialog
+		id="chemistDialog"
+		title="{i18n>chemistDialogTitle}"
+		contentWidth="26rem">
+		<content>
+			<form:Form editable="true">
+				<form:layout>
+					<form:ColumnLayout columnsM="1" columnsL="1" columnsXL="1" />
+				</form:layout>
+				<form:formContainers>
+					<form:FormContainer>
+						<form:formElements>
+							<form:FormElement label="{i18n>samplePickedByLabel}">
+								<form:fields>
+									<ComboBox
+										id="pickedByCombo"
+										selectedKey="{lot>/samplePickedBy}"
+										value="{lot>/samplePickedName}"
+										items="{lot>/chemists}"
+										selectionChange=".onChemistSelectionChange"
+										width="100%">
+										<core:Item key="{lot>id}" text="{= ${lot>id} + ' - ' + ${lot>name} }" />
+									</ComboBox>
+								</form:fields>
+							</form:FormElement>
+							<form:FormElement label="{i18n>sampleReceivedByLabel}">
+								<form:fields>
+									<ComboBox
+										id="receivedByCombo"
+										selectedKey="{lot>/sampleReceivedBy}"
+										value="{lot>/sampleReceivedName}"
+										items="{lot>/chemists}"
+										selectionChange=".onChemistSelectionChange"
+										width="100%">
+										<core:Item key="{lot>id}" text="{= ${lot>id} + ' - ' + ${lot>name} }" />
+									</ComboBox>
+								</form:fields>
+							</form:FormElement>
+						</form:formElements>
+					</form:FormContainer>
+				</form:formContainers>
+			</form:Form>
+		</content>
+		<endButton>
+			<Button text="{i18n>closeButtonText}" type="Emphasized" press=".onCloseChemistDialog" />
+		</endButton>
+	</Dialog>
+</core:FragmentDefinition>

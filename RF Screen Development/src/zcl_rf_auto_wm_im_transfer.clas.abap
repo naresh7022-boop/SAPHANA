@@ -69,7 +69,7 @@ public section.
         lgnum        TYPE lgnum,           " Warehouse Number
         dest_lgtyp   TYPE lgtyp,           " Destination Storage Type
         dest_lgpla   TYPE lgpla,           " Destination Storage Bin
-        rf_message   TYPE char40,          " Formatted message for 16x20 / 8x40 RF screen
+        rf_message   TYPE string,          " Full status/error message for RF & Fiori UI
         return_tab   TYPE bapiret2_t,      " Comprehensive BAPI messages
       END OF ty_posting_result.
 
@@ -128,7 +128,7 @@ public section.
         it_return         TYPE bapiret2_t
         iv_default_text   TYPE string OPTIONAL
       RETURNING
-        VALUE(rv_message) TYPE char40.
+        VALUE(rv_message) TYPE string.
 
     METHODS log_application_message
       IMPORTING
@@ -156,6 +156,7 @@ public section.
         iv_matnr         TYPE matnr
         iv_source_lgtyp  TYPE lgtyp
         iv_source_lgpla  TYPE lgpla
+        iv_bwart         TYPE bwart OPTIONAL
       EXPORTING
         ev_dest_lgtyp    TYPE lgtyp
         ev_dest_lgpla    TYPE lgpla.
@@ -1623,6 +1624,7 @@ CLASS ZCL_RF_AUTO_WM_IM_TRANSFER IMPLEMENTATION.
         iv_matnr        = is_hu_info-matnr
         iv_source_lgtyp = is_hu_info-lgtyp
         iv_source_lgpla = is_hu_info-lgpla
+        iv_bwart        = is_header-bwart
       IMPORTING
         ev_dest_lgtyp   = lv_final_dest_lgtyp
         ev_dest_lgpla   = lv_final_dest_lgpla
@@ -1651,14 +1653,34 @@ CLASS ZCL_RF_AUTO_WM_IM_TRANSFER IMPLEMENTATION.
     SELECT SINGLE ubnum FROM lubu INTO @lv_pcn_ubnum
       WHERE mblnr = @lv_mblnr AND mjahr = @lv_mjahr.
     IF sy-subrc = 0 AND lv_pcn_ubnum IS NOT INITIAL.
-      DATA: lt_lubqu TYPE TABLE OF lubqu,
-            ls_lubqu TYPE lubqu.
+      DATA: lt_lubqu       TYPE TABLE OF lubqu,
+            ls_lubqu       TYPE lubqu,
+            lv_pcn_has_bin TYPE abap_bool VALUE abap_false.
       CLEAR lt_lubqu.
       IF is_hu_info-lqnum IS NOT INITIAL.
         CLEAR ls_lubqu.
         ls_lubqu-lqnum = is_hu_info-lqnum.
         ls_lubqu-menge = lv_post_qty.
         ls_lubqu-squit = 'X'.
+
+        " For movement type 311, target OH1 / ONHOLD directly
+        IF is_header-bwart = '311' AND lv_final_dest_lgtyp = 'OH1' AND lv_final_dest_lgpla = 'ONHOLD'.
+          SELECT SINGLE lgber FROM lagp INTO @DATA(lv_dest_lgber)
+            WHERE lgnum = @is_header-lgnum
+              AND lgtyp = @lv_final_dest_lgtyp
+              AND lgpla = @lv_final_dest_lgpla.
+          ls_lubqu-nltyp = lv_final_dest_lgtyp.
+          ls_lubqu-nlpla = lv_final_dest_lgpla.
+          ls_lubqu-nlber = lv_dest_lgber.
+          IF is_hu_info-lenum IS NOT INITIAL.
+            SELECT SINGLE letyp FROM lein INTO @ls_lubqu-letyp
+              WHERE lgnum = @is_header-lgnum AND lenum = @is_hu_info-lenum.
+            IF lv_post_qty >= is_hu_info-wm_avail_qty.
+              ls_lubqu-nlenr = is_hu_info-lenum.
+            ENDIF.
+          ENDIF.
+          lv_pcn_has_bin = abap_true.
+        ENDIF.
         APPEND ls_lubqu TO lt_lubqu.
       ENDIF.
 
@@ -1679,14 +1701,109 @@ CLASS ZCL_RF_AUTO_WM_IM_TRANSFER IMPLEMENTATION.
           error_message = 1
           OTHERS        = 2.
       lv_wm_subrc = sy-subrc.
+
+      " Fallback if direct NLTYP/NLPLA in LUBQU was rejected by T333/strategy:
+      " Post PCN cleanly first, then auto-move & confirm TO to OH1 / ONHOLD
+      IF lv_wm_subrc <> 0 AND lv_pcn_has_bin = abap_true.
+        CLEAR: lt_lubqu, lt_ltak, lt_ltap, lv_tanum.
+        CLEAR ls_lubqu.
+        ls_lubqu-lqnum = is_hu_info-lqnum.
+        ls_lubqu-menge = lv_post_qty.
+        ls_lubqu-squit = 'X'.
+        APPEND ls_lubqu TO lt_lubqu.
+
+        CALL FUNCTION 'L_TO_CREATE_POSTING_CHANGE'
+          EXPORTING
+            i_lgnum       = is_header-lgnum
+            i_ubnum       = lv_pcn_ubnum
+            i_squit       = 'X'
+            i_commit_work = 'X'
+            i_bname       = sy-uname
+          IMPORTING
+            e_tanum       = lv_tanum
+          TABLES
+            t_lubqu       = lt_lubqu
+            t_ltak        = lt_ltak
+            t_ltap_vb     = lt_ltap
+          EXCEPTIONS
+            error_message = 1
+            OTHERS        = 2.
+        lv_wm_subrc = sy-subrc.
+        IF lv_wm_subrc = 0.
+          IF lv_tanum IS INITIAL AND lt_ltak IS NOT INITIAL.
+            lv_tanum = lt_ltak[ 1 ]-tanum.
+          ENDIF.
+          " Move resulting destination quant/SU to OH1 / ONHOLD and confirm in background
+          SELECT SINGLE nltyp, nlpla, nlenr, charg, werks, lgort
+            FROM ltap
+            INTO @DATA(ls_pcn_dest)
+            WHERE lgnum = @is_header-lgnum
+              AND tanum = @lv_tanum
+              AND nltyp NOT LIKE '9%'.
+          IF sy-subrc = 0 AND ( ls_pcn_dest-nltyp <> 'OH1' OR ls_pcn_dest-nlpla <> 'ONHOLD' ).
+            DATA: lv_move_tanum TYPE tanum,
+                  lt_mv_ltak    TYPE TABLE OF ltak_vb,
+                  lt_mv_ltap    TYPE TABLE OF ltap_vb.
+            IF ls_pcn_dest-nlenr IS NOT INITIAL AND lv_post_qty >= is_hu_info-wm_avail_qty.
+              CALL FUNCTION 'L_TO_CREATE_MOVE_SU'
+                EXPORTING
+                  i_lenum       = ls_pcn_dest-nlenr
+                  i_bwlvs       = '999'
+                  i_nltyp       = lv_final_dest_lgtyp
+                  i_nlpla       = lv_final_dest_lgpla
+                  i_squit       = 'X'
+                  i_commit_work = 'X'
+                IMPORTING
+                  e_tanum       = lv_move_tanum
+                TABLES
+                  t_ltak        = lt_mv_ltak
+                  t_ltap_vb     = lt_mv_ltap
+                EXCEPTIONS
+                  OTHERS        = 1.
+            ELSE.
+              CALL FUNCTION 'L_TO_CREATE_SINGLE'
+                EXPORTING
+                  i_lgnum       = is_header-lgnum
+                  i_bwlvs       = '999'
+                  i_matnr       = is_hu_info-matnr
+                  i_werks       = ls_pcn_dest-werks
+                  i_lgort       = ls_pcn_dest-lgort
+                  i_charg       = ls_pcn_dest-charg
+                  i_anfme       = lv_post_qty
+                  i_altme       = is_hu_info-meins
+                  i_vltyp       = ls_pcn_dest-nltyp
+                  i_vlpla       = ls_pcn_dest-nlpla
+                  i_vlenr       = ls_pcn_dest-nlenr
+                  i_nltyp       = lv_final_dest_lgtyp
+                  i_nlpla       = lv_final_dest_lgpla
+                  i_squit       = 'X'
+                  i_commit_work = 'X'
+                  i_bname       = sy-uname
+                IMPORTING
+                  e_tanum       = lv_move_tanum
+                TABLES
+                  t_ltak        = lt_mv_ltak
+                  t_ltap_vb     = lt_mv_ltap
+                EXCEPTIONS
+                  OTHERS        = 1.
+            ENDIF.
+            IF lv_move_tanum IS NOT INITIAL.
+              lv_tanum = lv_move_tanum.
+            ENDIF.
+          ENDIF.
+        ENDIF.
+      ENDIF.
+
       IF lv_wm_subrc = 0.
         IF lv_tanum IS INITIAL AND lt_ltak IS NOT INITIAL.
           lv_tanum = lt_ltak[ 1 ]-tanum.
         ENDIF.
-      ELSE.
+      ELSEIF sy-msgid IS NOT INITIAL.
         MESSAGE ID sy-msgid TYPE sy-msgty NUMBER sy-msgno
           WITH sy-msgv1 sy-msgv2 sy-msgv3 sy-msgv4
           INTO lv_wm_err_msg.
+      ELSE.
+        lv_wm_err_msg = |Posting Change TO failed (rc={ lv_wm_subrc }, UBNUM={ lv_pcn_ubnum })|.
       ENDIF.
     ENDIF.
 
@@ -1717,12 +1834,15 @@ CLASS ZCL_RF_AUTO_WM_IM_TRANSFER IMPLEMENTATION.
       ls_trite-nlpla = COND #( WHEN lv_tr_nlpla IS NOT INITIAL THEN lv_tr_nlpla ELSE lv_final_dest_lgpla ).
       APPEND ls_trite TO lt_trite.
 
+      " Do not pass i_squit = 'X' to L_TO_CREATE_TR because T333-SQUIT may be blank (e.g. BWLVS 311),
+      " which triggers SQUIT_FORBIDDEN ('Movement type 000 does not allow immediate confirmation').
+      " Instead create the TO first and confirm immediately via L_TO_CONFIRM in background.
       CALL FUNCTION 'L_TO_CREATE_TR'
         EXPORTING
           i_lgnum          = is_header-lgnum
           i_tbnum          = lv_tr_for_to
           it_trite         = lt_trite
-          i_squit          = 'X'
+          i_squit          = ' '
           i_commit_work    = 'X'
           i_bname          = sy-uname
         IMPORTING
@@ -1735,19 +1855,20 @@ CLASS ZCL_RF_AUTO_WM_IM_TRANSFER IMPLEMENTATION.
           qm_relevant      = 2
           tr_completed     = 3
           tr_wrong         = 4
-          no_to_created    = 5
-          error_message    = 6
-          OTHERS           = 7.
+          squit_forbidden  = 5
+          no_to_created    = 6
+          error_message    = 7
+          OTHERS           = 8.
       lv_wm_subrc = sy-subrc.
       IF lv_wm_subrc = 0 AND ( lv_tanum IS NOT INITIAL OR lt_ltak IS NOT INITIAL ).
         IF lv_tanum IS INITIAL AND lt_ltak IS NOT INITIAL.
           lv_tanum = lt_ltak[ 1 ]-tanum.
         ENDIF.
 
-        " Ensure TO is confirmed in background if not already confirmed by i_squit = 'X'
+        " Auto-confirm the TO in background immediately
         SELECT SINGLE kquit FROM ltak INTO @DATA(lv_chk_kquit)
           WHERE lgnum = @is_header-lgnum AND tanum = @lv_tanum.
-        IF sy-subrc = 0 AND lv_chk_kquit <> 'X'.
+        IF sy-subrc <> 0 OR lv_chk_kquit <> 'X'.
           DATA: lt_ltap_conf TYPE TABLE OF ltap_conf.
           CLEAR lt_ltap_conf.
           CALL FUNCTION 'L_TO_CONFIRM'
@@ -1760,12 +1881,15 @@ CLASS ZCL_RF_AUTO_WM_IM_TRANSFER IMPLEMENTATION.
               t_ltap_conf   = lt_ltap_conf
             EXCEPTIONS
               to_confirmed  = 1
-              OTHERS        = 2.
+              error_message = 2
+              OTHERS        = 3.
         ENDIF.
-      ELSE.
+      ELSEIF sy-msgid IS NOT INITIAL.
         MESSAGE ID sy-msgid TYPE sy-msgty NUMBER sy-msgno
           WITH sy-msgv1 sy-msgv2 sy-msgv3 sy-msgv4
           INTO lv_wm_err_msg.
+      ELSE.
+        lv_wm_err_msg = |TR TO failed (rc={ lv_wm_subrc }, TBNUM={ lv_tr_for_to })|.
       ENDIF.
     ENDIF.
 
@@ -1789,16 +1913,23 @@ CLASS ZCL_RF_AUTO_WM_IM_TRANSFER IMPLEMENTATION.
           error_message = 1
           OTHERS        = 2.
       lv_wm_subrc = sy-subrc.
+      IF lv_wm_subrc <> 0 AND sy-msgid IS NOT INITIAL.
+        MESSAGE ID sy-msgid TYPE sy-msgty NUMBER sy-msgno
+          WITH sy-msgv1 sy-msgv2 sy-msgv3 sy-msgv4
+          INTO lv_wm_err_msg.
+      ENDIF.
     ENDIF.
 
     " 4. Priority 4: Direct single TO creation (only for pure WM transfers without IM PCN/MIGO TR)
     IF lv_tanum IS INITIAL AND lv_pcn_ubnum IS INITIAL AND lv_migo_tr IS INITIAL.
-      DATA: lv_bwlvs_use TYPE bwlvs VALUE '999'.
+      DATA: lv_bwlvs_use   TYPE bwlvs VALUE '999',
+            lv_single_sq   TYPE t333-squit VALUE 'X'.
       IF is_header-bwart IS NOT INITIAL.
-        SELECT SINGLE bwlvs FROM t333 INTO @DATA(lv_t333_chk)
+        SELECT SINGLE bwlvs, squit FROM t333 INTO (@lv_bwlvs_use, @lv_single_sq)
           WHERE lgnum = @is_header-lgnum AND bwlvs = @is_header-bwart.
-        IF sy-subrc = 0.
-          lv_bwlvs_use = is_header-bwart.
+        IF sy-subrc <> 0.
+          lv_bwlvs_use = '999'.
+          lv_single_sq = 'X'.
         ENDIF.
       ENDIF.
 
@@ -1817,8 +1948,8 @@ CLASS ZCL_RF_AUTO_WM_IM_TRANSFER IMPLEMENTATION.
           i_vlenr       = is_hu_info-lenum
           i_nltyp       = lv_final_dest_lgtyp
           i_nlpla       = lv_final_dest_lgpla
-          i_squit       = 'X'                  " Confirm immediately
-          i_commit_work = ' '
+          i_squit       = lv_single_sq
+          i_commit_work = 'X'
           i_bname       = sy-uname
         IMPORTING
           e_tanum       = lv_tanum
@@ -1828,8 +1959,28 @@ CLASS ZCL_RF_AUTO_WM_IM_TRANSFER IMPLEMENTATION.
         EXCEPTIONS
           no_to_created = 1
           foreign_lock  = 2
-          OTHERS        = 3.
+          error_message = 3
+          OTHERS        = 4.
       lv_wm_subrc = sy-subrc.
+      IF lv_wm_subrc <> 0 AND sy-msgid IS NOT INITIAL AND lv_wm_err_msg IS INITIAL.
+        MESSAGE ID sy-msgid TYPE sy-msgty NUMBER sy-msgno
+          WITH sy-msgv1 sy-msgv2 sy-msgv3 sy-msgv4
+          INTO lv_wm_err_msg.
+      ENDIF.
+      IF lv_wm_subrc = 0 AND lv_tanum IS NOT INITIAL AND lv_single_sq <> 'X'.
+        DATA: lt_s_conf TYPE TABLE OF ltap_conf.
+        CALL FUNCTION 'L_TO_CONFIRM'
+          EXPORTING
+            i_lgnum       = is_header-lgnum
+            i_tanum       = lv_tanum
+            i_squit       = 'X'
+            i_commit_work = 'X'
+          TABLES
+            t_ltap_conf   = lt_s_conf
+          EXCEPTIONS
+            to_confirmed  = 1
+            OTHERS        = 2.
+      ENDIF.
     ENDIF.
 
     " -------------------------------------------------------------
@@ -1858,7 +2009,7 @@ CLASS ZCL_RF_AUTO_WM_IM_TRANSFER IMPLEMENTATION.
             wait = 'X'.
 
         rs_result-rf_message = COND #(
-          WHEN lv_wm_err_msg IS NOT INITIAL THEN |{ lv_wm_err_msg }|
+          WHEN lv_wm_err_msg IS NOT INITIAL THEN |{ lv_wm_err_msg } (IM { lv_mblnr } Reversed)|
           ELSE |WM TO Failed (rc={ lv_wm_subrc }). IM { lv_mblnr } Reversed.|
         ).
         me->log_application_message(
@@ -1870,7 +2021,10 @@ CLASS ZCL_RF_AUTO_WM_IM_TRANSFER IMPLEMENTATION.
         ).
       ELSE.
         CALL FUNCTION 'BAPI_TRANSACTION_ROLLBACK'.
-        rs_result-rf_message = |WM TO Failed (rc={ lv_wm_subrc }).|.
+        rs_result-rf_message = COND #(
+          WHEN lv_wm_err_msg IS NOT INITIAL THEN lv_wm_err_msg
+          ELSE |WM TO Failed (rc={ lv_wm_subrc }).|
+        ).
         me->log_application_message(
           iv_doc_num = is_header-doc_num
           iv_exidv   = is_hu_info-exidv
@@ -1943,18 +2097,30 @@ CLASS ZCL_RF_AUTO_WM_IM_TRANSFER IMPLEMENTATION.
   ENDMETHOD.
 
   METHOD format_rf_message.
-    " Formats return messages into max 40-character strings for RF screens
+    " Builds full, untruncated error text from BAPI return table
+    DATA: lt_msgs TYPE string_table,
+          lv_one  TYPE string.
     CLEAR rv_message.
 
-    READ TABLE it_return INTO DATA(ls_err) WITH KEY type = 'E'.
-    IF sy-subrc <> 0.
-      READ TABLE it_return INTO ls_err WITH KEY type = 'A'.
-    ENDIF.
+    LOOP AT it_return INTO DATA(ls_err) WHERE type = 'E' OR type = 'A'.
+      CLEAR lv_one.
+      IF ls_err-message IS NOT INITIAL.
+        lv_one = ls_err-message.
+      ELSEIF ls_err-id IS NOT INITIAL AND ls_err-number IS NOT INITIAL.
+        MESSAGE ID ls_err-id TYPE ls_err-type NUMBER ls_err-number
+          WITH ls_err-message_v1 ls_err-message_v2 ls_err-message_v3 ls_err-message_v4
+          INTO lv_one.
+      ENDIF.
+      IF lv_one IS NOT INITIAL.
+        APPEND lv_one TO lt_msgs.
+      ENDIF.
+    ENDLOOP.
 
-    IF sy-subrc = 0 AND ls_err-message IS NOT INITIAL.
-      rv_message = ls_err-message(40).
+    IF lt_msgs IS NOT INITIAL.
+      DELETE ADJACENT DUPLICATES FROM lt_msgs.
+      rv_message = concat_lines_of( table = lt_msgs sep = ' | ' ).
     ELSEIF iv_default_text IS NOT INITIAL.
-      rv_message = iv_default_text(40).
+      rv_message = iv_default_text.
     ELSE.
       rv_message = 'Action completed successfully'.
     ENDIF.
@@ -2241,6 +2407,22 @@ CLASS ZCL_RF_AUTO_WM_IM_TRANSFER IMPLEMENTATION.
       ev_dest_lgtyp = '921'.
       ev_dest_lgpla = 'TRANSFER'.
       RETURN.
+    ENDIF.
+
+    " -------------------------------------------------------------
+    " 0B. MOVEMENT TYPE 311 -> ALWAYS DESTINATION OH1 / ONHOLD
+    " -------------------------------------------------------------
+    IF iv_bwart = '311'.
+      SELECT SINGLE lgtyp, lgpla
+        FROM lagp
+        INTO (@ev_dest_lgtyp, @ev_dest_lgpla)
+        WHERE lgnum = @iv_lgnum
+          AND lgtyp = 'OH1'
+          AND lgpla = 'ONHOLD'
+          AND skzue = @space.
+      IF sy-subrc = 0 AND ev_dest_lgtyp IS NOT INITIAL AND ev_dest_lgpla IS NOT INITIAL.
+        RETURN.
+      ENDIF.
     ENDIF.
 
     " -------------------------------------------------------------

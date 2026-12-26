@@ -17,7 +17,8 @@ TYPES:
     rad_res   TYPE char1,
     rad_tr    TYPE char1,
     doc_num   TYPE char10,
-    msg       TYPE char40,
+    msg       TYPE char80,
+    msg2      TYPE char80,
   END OF ty_scr0100.
 
 TYPES:
@@ -35,15 +36,17 @@ TYPES:
     target_qty   TYPE char13,
     open_qty     TYPE char13,
     meins        TYPE meins,
-    scan_lbl     TYPE char10,
+    scan_lbl     TYPE c LENGTH 11,
     exidv_scan   TYPE exidv,
     charg_disp   TYPE charg_d,
-    ser_count    TYPE char4,
+    ser_count    TYPE c LENGTH 18,
     vltyp_disp   TYPE lgtyp,
     vlpla_disp   TYPE lgpla,
     lenum_disp   TYPE lenum,
+    scan_list    TYPE char80,
     post_qty     TYPE char13,
-    status_msg   TYPE char40,
+    status_msg   TYPE char80,
+    status_msg2  TYPE char80,
   END OF ty_scr0200.
 
 TYPES:
@@ -205,10 +208,26 @@ MODULE status_0200 OUTPUT.
   IF gs_hu_info-is_valid = abap_true OR gt_pending_hus IS NOT INITIAL.
     CLEAR g_scr0200-exidv_scan.
     g_scr0200-charg_disp = gs_hu_info-charg.
-    g_scr0200-ser_count  = |{ lines( gs_hu_info-serials ) }|.
+    IF lines( gs_hu_info-serials ) = 1.
+      g_scr0200-ser_count = gs_hu_info-serials[ 1 ].
+    ELSE.
+      g_scr0200-ser_count = |{ lines( gs_hu_info-serials ) }|.
+    ENDIF.
     g_scr0200-vltyp_disp = gs_hu_info-lgtyp.
     g_scr0200-vlpla_disp = gs_hu_info-lgpla.
     g_scr0200-lenum_disp = gs_hu_info-lenum.
+
+    DATA: lv_su_list_str TYPE string.
+    CLEAR lv_su_list_str.
+    LOOP AT gt_pending_hus INTO DATA(ls_pnd_lbl).
+      DATA(lv_su_short) = CONV string( COND #( WHEN ls_pnd_lbl-hu_info-lenum IS NOT INITIAL
+                                               THEN ls_pnd_lbl-hu_info-lenum
+                                               ELSE ls_pnd_lbl-hu_info-exidv ) ).
+      SHIFT lv_su_short LEFT DELETING LEADING ' 0'.
+      lv_su_list_str = COND #( WHEN lv_su_list_str IS INITIAL THEN lv_su_short
+                               ELSE |{ lv_su_list_str }, { lv_su_short }| ).
+    ENDLOOP.
+    g_scr0200-scan_list = |{ lines( gt_pending_hus ) } SU: { lv_su_list_str }|.
 
     DATA: lv_calc_open     TYPE menge_d,
           lv_calc_post_qty TYPE menge_d VALUE 0.
@@ -226,6 +245,7 @@ MODULE status_0200 OUTPUT.
     g_scr0200-open_qty = |{ lv_calc_open DECIMALS = 3 }|.
     SET CURSOR FIELD 'G_SCR0200-EXIDV_SCAN'.
   ELSE.
+    CLEAR g_scr0200-scan_list.
     g_scr0200-open_qty = |{ gs_curr_item-open_qty DECIMALS = 3 }|.
     SET CURSOR FIELD 'G_SCR0200-EXIDV_SCAN'.
   ENDIF.
@@ -246,7 +266,7 @@ MODULE user_command_0100 INPUT.
       LEAVE PROGRAM.
 
     WHEN c_fcode_clear.
-      CLEAR: g_scr0100-doc_num, g_scr0100-msg.
+      CLEAR: g_scr0100-doc_num, g_scr0100-msg, g_scr0100-msg2.
 
     WHEN c_fcode_enter OR space OR '/00'.
       PERFORM fetch_document_data.
@@ -274,7 +294,8 @@ MODULE user_command_0200 INPUT.
     WHEN c_fcode_clear OR 'CLEA'.
       CLEAR: gs_hu_info, gt_pending_hus, g_scr0200-exidv_scan, g_scr0200-charg_disp,
              g_scr0200-ser_count, g_scr0200-vltyp_disp, g_scr0200-vlpla_disp,
-             g_scr0200-lenum_disp, g_scr0200-post_qty, g_scr0200-status_msg.
+             g_scr0200-lenum_disp, g_scr0200-scan_list, g_scr0200-post_qty,
+             g_scr0200-status_msg, g_scr0200-status_msg2.
 
     WHEN c_fcode_enter OR space OR '/00'.
       " If cursor was on POST_QTY and user entered a new quantity, recalculate remaining
@@ -434,8 +455,8 @@ FORM fetch_document_data.
 
   READ TABLE lt_return INTO DATA(ls_err) WITH KEY type = 'E'.
   IF sy-subrc = 0.
-    g_scr0100-msg = ls_err-message(40).
-    MESSAGE s000(00) WITH ls_err-message DISPLAY LIKE 'E'.
+    PERFORM set_screen0100_msg USING ls_err-message.
+    PERFORM show_full_error USING ls_err-message.
     RETURN.
   ENDIF.
 
@@ -459,7 +480,7 @@ FORM fetch_document_data.
   READ TABLE gt_items INTO gs_curr_item INDEX gv_item_idx.
   gt_scanned_hus = lt_scan_his.
 
-  CLEAR g_scr0100-msg.
+  CLEAR: g_scr0100-msg, g_scr0100-msg2.
   SET SCREEN 0200.
   LEAVE SCREEN.
 ENDFORM.
@@ -560,8 +581,8 @@ FORM validate_scanned_hu.
 
   READ TABLE lt_return INTO DATA(ls_err) WITH KEY type = 'E'.
   IF sy-subrc = 0.
-    g_scr0200-status_msg = ls_err-message(40).
-    MESSAGE s000(00) WITH ls_err-message DISPLAY LIKE 'E'.
+    PERFORM set_screen0200_msg USING ls_err-message.
+    PERFORM show_full_error USING ls_err-message.
     CLEAR: gs_hu_info, g_scr0200-exidv_scan.
     RETURN.
   ENDIF.
@@ -613,10 +634,15 @@ FORM validate_scanned_hu.
   ENDLOOP.
 
   g_scr0200-charg_disp = gs_hu_info-charg.
-  g_scr0200-ser_count  = |{ lines( gs_hu_info-serials ) }|.
+  IF lines( gs_hu_info-serials ) = 1.
+    g_scr0200-ser_count = gs_hu_info-serials[ 1 ].
+  ELSE.
+    g_scr0200-ser_count = |{ lines( gs_hu_info-serials ) }|.
+  ENDIF.
   g_scr0200-vltyp_disp = gs_hu_info-lgtyp.
   g_scr0200-vlpla_disp = gs_hu_info-lgpla.
   g_scr0200-lenum_disp = gs_hu_info-lenum.
+  CLEAR g_scr0200-status_msg2.
 
   " Fetch Qty from selected HU, SU, or Batch, capped at remaining open quantity
   DATA: lv_fetch_qty TYPE menge_d.
@@ -718,8 +744,8 @@ FORM execute_posting.
     IF lv_ok_cnt > 0.
       DELETE gt_pending_hus FROM 1 TO lv_ok_cnt.
     ENDIF.
-    g_scr0200-status_msg = lv_err_msg.
-    MESSAGE s000(00) WITH lv_err_msg DISPLAY LIKE 'E'.
+    PERFORM set_screen0200_msg USING lv_err_msg.
+    PERFORM show_full_error USING lv_err_msg.
     RETURN.
   ENDIF.
 
@@ -730,7 +756,8 @@ FORM execute_posting.
 
   " Redirect back to Home screen (0100) after successful multi-SU transaction posting
   CLEAR: gs_header, gt_items, gs_curr_item, gs_hu_info, gt_pending_hus, g_scr0200, g_scr0100-doc_num.
-  g_scr0100-msg = |Posted { lv_ok_cnt } SU. MIGO:{ lv_last_doc } TO:{ lv_last_to }|.
+  DATA(lv_done_msg) = |Posted { lv_ok_cnt } SU(s). MIGO: { lv_last_doc } / TO: { lv_last_to } Confirmed|.
+  PERFORM set_screen0100_msg USING lv_done_msg.
   MESSAGE s000(00) WITH |Posted { lv_ok_cnt } SU(s)! MIGO: { lv_last_doc } TO: { lv_last_to } confirmed.|.
   SET SCREEN 0100.
   LEAVE SCREEN.
@@ -802,5 +829,57 @@ FORM display_stock_bins.
     g_scr0200-status_msg = |Avail: { ls_first-lgtyp }/{ ls_first-lgpla } ({ ls_first-verme } { ls_first-meins })|.
   ELSE.
     g_scr0200-status_msg = 'No available stock found in WM bins'.
+  ENDIF.
+ENDFORM.
+
+FORM show_full_error USING iv_msg TYPE clike.
+  DATA: lv_str TYPE string,
+        lv_v1  TYPE symsgv,
+        lv_v2  TYPE symsgv,
+        lv_v3  TYPE symsgv,
+        lv_v4  TYPE symsgv,
+        lv_len TYPE i.
+  lv_str = iv_msg.
+  lv_len = strlen( lv_str ).
+  IF lv_len > 0.
+    lv_v1 = lv_str.
+  ENDIF.
+  IF lv_len > 50.
+    lv_v2 = lv_str+50.
+  ENDIF.
+  IF lv_len > 100.
+    lv_v3 = lv_str+100.
+  ENDIF.
+  IF lv_len > 150.
+    lv_v4 = lv_str+150.
+  ENDIF.
+  MESSAGE s000(00) WITH lv_v1 lv_v2 lv_v3 lv_v4 DISPLAY LIKE 'E'.
+ENDFORM.
+
+FORM set_screen0100_msg USING iv_msg TYPE clike.
+  DATA: lv_str TYPE string,
+        lv_len TYPE i.
+  CLEAR: g_scr0100-msg, g_scr0100-msg2.
+  lv_str = iv_msg.
+  lv_len = strlen( lv_str ).
+  IF lv_len > 0.
+    g_scr0100-msg = lv_str.
+  ENDIF.
+  IF lv_len > 76.
+    g_scr0100-msg2 = lv_str+76.
+  ENDIF.
+ENDFORM.
+
+FORM set_screen0200_msg USING iv_msg TYPE clike.
+  DATA: lv_str TYPE string,
+        lv_len TYPE i.
+  CLEAR: g_scr0200-status_msg, g_scr0200-status_msg2.
+  lv_str = iv_msg.
+  lv_len = strlen( lv_str ).
+  IF lv_len > 0.
+    g_scr0200-status_msg = lv_str.
+  ENDIF.
+  IF lv_len > 76.
+    g_scr0200-status_msg2 = lv_str+76.
   ENDIF.
 ENDFORM.

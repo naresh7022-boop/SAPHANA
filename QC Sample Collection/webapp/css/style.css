@@ -1,0 +1,99 @@
+/* Mobile-first RF Barcode Scanner styles (SAP Horizon) */
+
+html,
+body,
+.sapUiBody {
+	max-width: 100%;
+	overflow-x: hidden;
+	touch-action: manipulation;
+	-webkit-tap-highlight-color: transparent;
+}
+
+.qcRfTouchTarget .sapMInputBaseInner,
+.qcRfTouchTarget .sapMBtnInner,
+.qcRfTouchTarget .sapMSlt {
+	min-height: 3rem; /* 48px target for Honeywell CT70 2mm glove touch */
+	touch-action: manipulation;
+}
+
+.qcLotBar {
+	padding: 0.35rem 0.5rem;
+	gap: 0.35rem;
+}
+
+.qcKpiStrip {
+	display: grid;
+	grid-template-columns: repeat(3, minmax(0, 1fr));
+	gap: 0.5rem;
+}
+
+.qcKpiCard {
+	background: var(--sapTile_Background, #ffffff);
+	border: 1px solid var(--sapTile_BorderColor, #e5e5e5);
+	border-radius: 0.75rem;
+	padding: 0.65rem 0.75rem;
+	box-shadow: var(--sapContent_Shadow0);
+	min-width: 0;
+}
+
+.qcKpiLabel {
+	font-size: 0.75rem;
+	color: var(--sapContent_LabelColor, #556b82);
+	display: block;
+}
+
+.qcKpiValue {
+	font-size: 1.65rem;
+	font-weight: 700;
+	line-height: 1.2;
+}
+
+.qcKpiValueGood {
+	color: var(--sapPositiveTextColor, #107e3e);
+}
+
+.qcKpiValueWarn {
+	color: var(--sapCriticalTextColor, #e76500);
+}
+
+.qcScanCard {
+	background: var(--sapGroup_ContentBackground, #ffffff);
+	border: 2px solid var(--sapBrandColor, #0070f2);
+	border-radius: 0.75rem;
+	padding: 0.75rem;
+	box-shadow: var(--sapContent_Shadow1);
+}
+
+.qcScanInput .sapMInputBaseInner {
+	min-height: 3rem;
+	font-size: 1.05rem;
+	font-weight: 600;
+}
+
+.qcPkgRowSampled,
+.qcPkgRowSampled > td {
+	background-color: var(--sapSuccessBackground, #d4f5dd) !important;
+}
+
+.qcZplCode {
+	font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+	font-size: 0.8rem;
+}
+
+@media (max-width: 600px) {
+	.sapUiResponsiveContentPadding > section {
+		padding: 0.5rem !important;
+	}
+
+	.qcKpiStrip {
+		gap: 0.35rem;
+	}
+
+	.qcKpiCard {
+		padding: 0.45rem 0.5rem;
+	}
+
+	.qcScanCard {
+		padding: 0.55rem;
+	}
+}

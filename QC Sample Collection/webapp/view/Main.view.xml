@@ -1,0 +1,334 @@
+<mvc:View
+	controllerName="com.genesis.qcsample.controller.Main"
+	displayBlock="true"
+	xmlns="sap.m"
+	xmlns:mvc="sap.ui.core.mvc"
+	xmlns:core="sap.ui.core"
+	xmlns:form="sap.ui.layout.form"
+	xmlns:ndc="sap.ndc"
+	core:require="{
+		formatter: 'com/genesis/qcsample/model/formatter'
+	}">
+
+	<Page
+		id="qcSamplePage"
+		showHeader="true"
+		enableScrolling="true"
+		busy="{view>/busy}"
+		class="sapUiResponsiveContentPadding">
+
+		<customHeader>
+			<Bar id="stickyHeaderBar" class="qcRfTouchTarget">
+				<contentLeft>
+					<core:Icon src="sap-icon://lab" color="Marker" class="sapUiTinyMarginBeginEnd" />
+					<Title text="{i18n>appTitle}" level="H2" />
+				</contentLeft>
+				<contentRight>
+					<ObjectStatus
+						visible="{lot>/loaded}"
+						text="{lot>/status}"
+						state="{parts: ['lot>/status', 'lot>/isUdClosed'], formatter: 'formatter.formatLotStatusState'}"
+						inverted="true" />
+				</contentRight>
+			</Bar>
+		</customHeader>
+
+		<subHeader>
+			<Toolbar id="lotInputToolbar" height="auto" class="qcRfTouchTarget qcLotBar">
+				<Input
+					id="inspectionLotInput"
+					value="{view>/lotInput}"
+					placeholder="{i18n>lotInputPlaceholder}"
+					submit=".onLoadInspectionLot"
+					showSuggestion="true"
+					width="100%">
+					<suggestionItems>
+						<core:Item key="10000005780" text="10000005780 — Apple Macbook Pro 14&quot;, M5 (N=2)" />
+						<core:Item key="10000000087" text="10000000087 — 3-Pentanone (N=10, Req=5)" />
+						<core:Item key="4000000007" text="4000000007 — HEEP Production HU (N=5, Req=4)" />
+						<core:Item key="10000000008" text="10000000008 — Already Released / UD Made" />
+						<core:Item key="10000009991" text="10000009991 — No WM/HU Stock Posted" />
+					</suggestionItems>
+				</Input>
+				<ndc:BarcodeScannerButton
+					id="lotCameraScanBtn"
+					tooltip="{i18n>lotScanTooltip}"
+					facingMode="back"
+					provideFallback="true"
+					scanSuccess=".onLotCameraScanSuccess"
+					scanFail=".onCameraScanFail" />
+				<Button
+					id="loadLotBtn"
+					text="{i18n>loadButtonText}"
+					type="Emphasized"
+					icon="sap-icon://search"
+					press=".onLoadInspectionLot" />
+				<Button
+					id="resetBtn"
+					tooltip="{i18n>resetButtonText}"
+					icon="sap-icon://refresh"
+					press=".onReset" />
+			</Toolbar>
+		</subHeader>
+
+		<content>
+			<VBox class="sapUiSmallMarginTopBottom" renderType="Bare">
+				<!-- Status / Error / Scan Feedback Banner -->
+				<MessageStrip
+					id="feedbackBanner"
+					visible="{view>/bannerVisible}"
+					text="{view>/bannerText}"
+					type="{view>/bannerType}"
+					showIcon="true"
+					showCloseButton="true"
+					close=".onCloseBanner"
+					class="sapUiSmallMarginBottom" />
+
+				<!-- Initial Empty State -->
+				<IllustratedMessage
+					id="emptyStateMsg"
+					visible="{= !${lot>/loaded} }"
+					illustrationType="sapIllus-SearchEarth"
+					title="{i18n>emptyStateTitle}"
+					description="{i18n>emptyStateDesc}" />
+
+				<!-- Active Inspection Lot Workspace -->
+				<VBox visible="{lot>/loaded}" renderType="Bare">
+
+					<!-- Required Inspection Lot Details Card -->
+					<Panel
+						id="summaryPanel"
+						expandable="true"
+						expanded="{view>/summaryExpanded}"
+						class="sapUiSmallMarginBottom">
+						<headerToolbar>
+							<OverflowToolbar>
+								<Title
+									text="{= ${lot>/inspectionLot} + ' • ' + ${lot>/material} + ' - ' + ${lot>/materialDesc} }"
+									level="H4" />
+								<ToolbarSpacer />
+								<ObjectStatus
+									text="{lot>/status}"
+									state="{parts: ['lot>/status', 'lot>/isUdClosed'], formatter: 'formatter.formatLotStatusState'}"
+									inverted="true" />
+							</OverflowToolbar>
+						</headerToolbar>
+
+						<content>
+							<form:Form id="lotDetailsForm" editable="true">
+								<form:layout>
+									<form:ColumnLayout columnsM="2" columnsL="4" columnsXL="4" />
+								</form:layout>
+								<form:formContainers>
+									<form:FormContainer>
+										<form:formElements>
+											<form:FormElement label="{i18n>inspectionLotLabel}">
+												<form:fields>
+													<Text text="{lot>/inspectionLot}" />
+												</form:fields>
+											</form:FormElement>
+											<form:FormElement label="{i18n>materialCodeLabel}">
+												<form:fields>
+													<Text text="{lot>/material}" />
+												</form:fields>
+											</form:FormElement>
+											<form:FormElement label="{i18n>materialNameLabel}">
+												<form:fields>
+													<Text text="{lot>/materialDesc}" />
+												</form:fields>
+											</form:FormElement>
+											<form:FormElement label="{i18n>batchLabel}">
+												<form:fields>
+													<Text text="{= ${lot>/batch} || '-' }" />
+												</form:fields>
+											</form:FormElement>
+											<form:FormElement label="{i18n>supplierBatchLabel}">
+												<form:fields>
+													<Text text="{= ${lot>/supplierBatch} || '-' }" />
+												</form:fields>
+											</form:FormElement>
+											<form:FormElement label="{i18n>totalPackagesLabel}">
+												<form:fields>
+													<Text text="{lot>/totalPackages}" />
+												</form:fields>
+											</form:FormElement>
+											<form:FormElement label="{i18n>requiredSamplesLabel}">
+												<form:fields>
+													<Text text="{lot>/requiredSamples}" />
+												</form:fields>
+											</form:FormElement>
+											<form:FormElement label="{i18n>statusLabel}">
+												<form:fields>
+													<Select
+														id="lotStatusSelect"
+														selectedKey="{lot>/status}"
+														enabled="{= !${lot>/isUdClosed} }"
+														width="100%">
+														<core:Item key="SAMPLE PICKED" text="{i18n>statusSamplePicked}" />
+														<core:Item key="RELEASED" text="{i18n>statusReleased}" />
+													</Select>
+												</form:fields>
+											</form:FormElement>
+										</form:formElements>
+									</form:FormContainer>
+								</form:formContainers>
+							</form:Form>
+						</content>
+					</Panel>
+
+					<!-- KPI Tiles + Live Progress Strip -->
+					<VBox class="sapUiSmallMarginBottom" renderType="Bare">
+						<HBox class="qcKpiStrip" renderType="Bare">
+							<VBox class="qcKpiCard">
+								<Label text="{i18n>kpiTotalPackages}" class="qcKpiLabel" />
+								<NumericContent value="{lot>/totalPackages}" valueColor="Neutral" withMargin="false" />
+							</VBox>
+							<VBox class="qcKpiCard">
+								<Label text="{i18n>kpiRequiredSamples}" class="qcKpiLabel" />
+								<NumericContent value="{lot>/requiredSamples}" valueColor="Critical" withMargin="false" />
+							</VBox>
+							<VBox class="qcKpiCard">
+								<Label text="{i18n>kpiScannedSamples}" class="qcKpiLabel" />
+								<NumericContent
+									value="{lot>/scannedSamples}"
+									valueColor="{= ${lot>/scannedSamples} >= ${lot>/requiredSamples} &amp;&amp; ${lot>/requiredSamples} > 0 ? 'Good' : 'Critical' }"
+									withMargin="false" />
+							</VBox>
+						</HBox>
+
+						<ProgressIndicator
+							id="sampleProgressIndicator"
+							percentValue="{parts: ['lot>/scannedSamples', 'lot>/requiredSamples'], formatter: 'formatter.formatProgressPercent'}"
+							displayValue="{parts: ['lot>/scannedSamples', 'lot>/requiredSamples', 'lot>/totalPackages'], formatter: 'formatter.formatLiveCounter'}"
+							state="{parts: ['lot>/scannedSamples', 'lot>/requiredSamples'], formatter: 'formatter.formatProgressState'}"
+							height="1.75rem"
+							class="sapUiTinyMarginTop" />
+					</VBox>
+
+					<!-- Continuous RF / Camera Barcode Scan Input Area -->
+					<VBox class="qcScanCard qcRfTouchTarget sapUiSmallMarginBottom">
+						<HBox alignItems="Center" justifyContent="SpaceBetween" class="sapUiTinyMarginBottom">
+							<Title text="{i18n>scanSectionTitle}" level="H4" />
+							<Text text="{lot>/dataSource}" />
+						</HBox>
+						<HBox alignItems="Center" renderType="Bare" width="100%">
+							<Input
+								id="scanBarcodeInput"
+								value="{view>/scanInput}"
+								placeholder="{i18n>scanInputPlaceholder}"
+								submit=".onBarcodeSubmit"
+								enabled="{= ${lot>/totalPackages} > 0 &amp;&amp; !${lot>/isUdClosed} &amp;&amp; (${lot>/requiredSamples} === 0 || ${lot>/scannedSamples} &lt; ${lot>/requiredSamples}) }"
+								class="qcScanInput sapUiTinyMarginEnd"
+								width="100%">
+								<layoutData>
+									<FlexItemData growFactor="1" />
+								</layoutData>
+							</Input>
+							<ndc:BarcodeScannerButton
+								id="pkgCameraScanBtn"
+								tooltip="{i18n>scanCameraTooltip}"
+								facingMode="back"
+								provideFallback="true"
+								enabled="{= ${lot>/totalPackages} > 0 &amp;&amp; !${lot>/isUdClosed} &amp;&amp; (${lot>/requiredSamples} === 0 || ${lot>/scannedSamples} &lt; ${lot>/requiredSamples}) }"
+								scanSuccess=".onPackageCameraScanSuccess"
+								scanFail=".onCameraScanFail"
+								class="sapUiTinyMarginEnd" />
+							<Button
+								id="verifyScanBtn"
+								text="{i18n>verifyButtonText}"
+								type="Emphasized"
+								icon="sap-icon://bar-code"
+								enabled="{= ${lot>/totalPackages} > 0 &amp;&amp; !${lot>/isUdClosed} &amp;&amp; (${lot>/requiredSamples} === 0 || ${lot>/scannedSamples} &lt; ${lot>/requiredSamples}) }"
+								press=".onBarcodeSubmit" />
+						</HBox>
+					</VBox>
+
+					<!-- Package List Table -->
+					<Table
+						id="packagesTable"
+						items="{lot>/packages}"
+						noDataText="No SU / HU packages found for this Inspection Lot."
+						sticky="ColumnHeaders"
+						class="qcRfTouchTarget">
+						<headerToolbar>
+							<OverflowToolbar>
+								<Title text="{i18n>tableTitle}" level="H4" />
+								<ToolbarSpacer />
+								<Label text="{i18n>manualToggleLabel}" labelFor="manualOverrideSwitch" />
+								<Switch
+									id="manualOverrideSwitch"
+									state="{view>/manualOverrideAuthorized}"
+									enabled="{= !${lot>/isUdClosed} }"
+									customTextOn="On"
+									customTextOff="Off" />
+							</OverflowToolbar>
+						</headerToolbar>
+						<columns>
+							<Column width="3.5rem" hAlign="Center">
+								<Text text="{i18n>colNumber}" />
+							</Column>
+							<Column>
+								<Text text="{i18n>colPackageNumber}" />
+							</Column>
+							<Column width="5.25rem" hAlign="End">
+								<Text text="{i18n>colQuantity}" />
+							</Column>
+							<Column width="4.5rem" hAlign="Center">
+								<Text text="{i18n>colSample}" />
+							</Column>
+						</columns>
+						<items>
+							<ColumnListItem
+								highlight="{= ${lot>isSampled} ? 'Success' : 'None' }"
+								class="{= ${lot>isSampled} ? 'qcPkgRowSampled' : '' }">
+								<cells>
+									<Text text="{lot>itemNo}" />
+									<VBox renderType="Bare">
+										<ObjectIdentifier title="{lot>packageNo}" text="{lot>packageType}" />
+									</VBox>
+									<ObjectNumber number="{lot>quantity}" unit="{lot>uom}" />
+									<HBox alignItems="Center" justifyContent="Center">
+										<CheckBox
+											selected="{lot>isSampled}"
+											enabled="{= ${view>/manualOverrideAuthorized} &amp;&amp; !${lot>/isUdClosed} }"
+											select=".onManualSampleToggle" />
+										<core:Icon
+											src="{path: 'lot>isSampled', formatter: 'formatter.formatSampleIcon'}"
+											color="{path: 'lot>isSampled', formatter: 'formatter.formatSampleIconColor'}"
+											class="sapUiTinyMarginBegin" />
+									</HBox>
+								</cells>
+							</ColumnListItem>
+						</items>
+					</Table>
+				</VBox>
+			</VBox>
+		</content>
+
+		<footer>
+			<OverflowToolbar id="footerToolbar" class="qcRfTouchTarget">
+				<Button
+					id="chemistsBtn"
+					text="{i18n>chemistsButtonText}"
+					icon="sap-icon://employee"
+					enabled="{lot>/loaded}"
+					press=".onOpenChemistDialog" />
+				<ToolbarSpacer />
+				<Button
+					id="printLabelBtn"
+					text="{i18n>printLabelButtonText}"
+					icon="sap-icon://print"
+					enabled="{= ${lot>/loaded} &amp;&amp; ${lot>/scannedSamples} > 0 }"
+					press=".onOpenLabelPreview" />
+				<Button
+					id="saveBtn"
+					text="{i18n>saveButtonText}"
+					type="Emphasized"
+					icon="sap-icon://save"
+					enabled="{view>/canSave}"
+					press=".onSaveSampleCollection" />
+			</OverflowToolbar>
+		</footer>
+	</Page>
+
+</mvc:View>

@@ -61,13 +61,16 @@
           <span>Src Bin: <strong>`G_SCR0200-VLTYP_DISP`/`G_SCR0200-VLPLA_DISP`</strong></span>
           <span>SU: <strong>`G_SCR0200-LENUM_DISP`</strong></span>
         </div>
+        <div class="rf-row">
+          <span>Scanned: <strong>`G_SCR0200-SCAN_LIST`</strong></span>
+        </div>
         <div class="rf-row" style="margin-top: 8px;">
           <span><strong>Post Qty:</strong></span>
           <input type="text" name="G_SCR0200-POST_QTY" value="`G_SCR0200-POST_QTY`" style="width: 110px; text-align: right; background: #fff; color: #1d2d3e; border: 1px solid #89919a; border-radius: 6px; padding: 6px 8px; font-weight: 700;">
         </div>
       </div>
 
-      <div class="rf-msg" id="msgBar">`G_SCR0200-STATUS_MSG`</div>
+      <div class="rf-msg" id="msgBar">`G_SCR0200-STATUS_MSG` `G_SCR0200-STATUS_MSG2`</div>
 
       <div class="rf-btn-grid">
         <button type="button" class="rf-btn rf-btn-post" onclick="submitRF('POST');">F1: Post Transfer &amp; Confirm TO</button>

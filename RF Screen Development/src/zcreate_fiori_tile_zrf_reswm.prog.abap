@@ -88,10 +88,12 @@ START-OF-SELECTION.
   WRITE: / '--------------------------------------------------------------'.
   WRITE: / 'DIRECT ACCESS URLS FOR TESTING:'.
   WRITE: / '--------------------------------------------------------------'.
-  WRITE: / '• WebGUI Direct URL (Primary):'.
-  WRITE: / '  https://172.27.100.32:44300/sap/bc/gui/sap/its/webgui?sap-client=220&~transaction=ZRF_RESWM'.
-  WRITE: / '• WebGUI Direct URL (Short Code):'.
-  WRITE: / '  https://172.27.100.32:44300/sap/bc/gui/sap/its/webgui?sap-client=220&~transaction=ZRF01'.
+  WRITE: / '• Fiori Web UI Direct URL (Native SAP Fiori Horizon):'.
+  WRITE: / '  https://172.27.100.32:44300/sap/bc/zrf01?sap-client=220'.
+  WRITE: / '• WebGUI Direct URL (Primary - Fiori Horizon Theme):'.
+  WRITE: / '  https://172.27.100.32:44300/sap/bc/gui/sap/its/webgui?sap-client=220&~transaction=ZRF_RESWM&sap-theme=sap_horizon'.
+  WRITE: / '• WebGUI Direct URL (Short Code - Fiori Horizon Theme):'.
+  WRITE: / '  https://172.27.100.32:44300/sap/bc/gui/sap/its/webgui?sap-client=220&~transaction=ZRF01&sap-theme=sap_horizon'.
   WRITE: / '• Fiori Launchpad Intent URL:'.
   WRITE: / '  https://172.27.100.32:44300/sap/bc/ui5_ui5/ui2/ushell/shells/abap/FioriLaunchpad.html?sap-client=220#RFTransfer-manage'.
   WRITE: / '--------------------------------------------------------------'.

@@ -1,0 +1,35 @@
+<core:FragmentDefinition
+	xmlns="sap.m"
+	xmlns:core="sap.ui.core">
+	<Dialog
+		id="labelPreviewDialog"
+		title="{i18n>labelDialogTitle}"
+		contentWidth="28rem">
+		<content>
+			<VBox class="sapUiSmallMargin">
+				<ObjectHeader
+					title="{= 'Lot ' + ${lot>/inspectionLot} }"
+					number="{= ${lot>/scannedSamples} + ' / ' + ${lot>/requiredSamples} }"
+					numberUnit="Samples">
+					<attributes>
+						<ObjectAttribute title="Material" text="{= ${lot>/material} + ' - ' + ${lot>/materialDesc} }" />
+						<ObjectAttribute title="SU / HU" text="{view>/labelPackageNo}" />
+						<ObjectAttribute title="Picked By" text="{= ${lot>/samplePickedBy} + ' (' + ${lot>/samplePickedName} + ')' }" />
+					</attributes>
+				</ObjectHeader>
+				<TextArea
+					value="{view>/zplPayload}"
+					editable="false"
+					rows="8"
+					width="100%"
+					class="qcZplCode sapUiSmallMarginTop" />
+			</VBox>
+		</content>
+		<beginButton>
+			<Button text="{i18n>printConfirmButtonText}" type="Emphasized" icon="sap-icon://print" press=".onConfirmPrintLabel" />
+		</beginButton>
+		<endButton>
+			<Button text="{i18n>closeButtonText}" press=".onCloseLabelPreview" />
+		</endButton>
+	</Dialog>
+</core:FragmentDefinition>
