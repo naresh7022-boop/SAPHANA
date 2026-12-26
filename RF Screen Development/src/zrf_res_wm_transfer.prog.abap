@@ -51,7 +51,11 @@ TYPES:
   ty_rf_doc_item    TYPE zcl_rf_auto_wm_im_transfer=>ty_rf_doc_item,
   tt_rf_doc_item    TYPE zcl_rf_auto_wm_im_transfer=>tt_rf_doc_item,
   ty_hu_stock_info  TYPE zcl_rf_auto_wm_im_transfer=>ty_hu_stock_info,
-  ty_posting_result TYPE zcl_rf_auto_wm_im_transfer=>ty_posting_result.
+  ty_posting_result TYPE zcl_rf_auto_wm_im_transfer=>ty_posting_result,
+  BEGIN OF ty_pending_hu,
+    hu_info  TYPE zcl_rf_auto_wm_im_transfer=>ty_hu_stock_info,
+    post_qty TYPE menge_d,
+  END OF ty_pending_hu.
 
 DATA:
   g_scr0100   TYPE ty_scr0100,
@@ -67,7 +71,8 @@ DATA:
   gs_curr_item   TYPE ty_rf_doc_item,
   gs_hu_info     TYPE ty_hu_stock_info,
   gv_item_idx    TYPE i VALUE 1,
-  gt_scanned_hus TYPE STANDARD TABLE OF exidv WITH DEFAULT KEY.
+  gt_scanned_hus TYPE STANDARD TABLE OF exidv WITH DEFAULT KEY,
+  gt_pending_hus TYPE STANDARD TABLE OF ty_pending_hu WITH DEFAULT KEY.
 
 CONSTANTS:
   c_fcode_enter   TYPE sy-ucomm VALUE 'ENTR',
@@ -197,37 +202,23 @@ MODULE status_0200 OUTPUT.
     ENDIF.
   ENDLOOP.
 
-  IF gs_hu_info-is_valid = abap_true.
-    g_scr0200-exidv_scan = gs_hu_info-exidv.
+  IF gs_hu_info-is_valid = abap_true OR gt_pending_hus IS NOT INITIAL.
+    CLEAR g_scr0200-exidv_scan.
     g_scr0200-charg_disp = gs_hu_info-charg.
     g_scr0200-ser_count  = |{ lines( gs_hu_info-serials ) }|.
     g_scr0200-vltyp_disp = gs_hu_info-lgtyp.
     g_scr0200-vlpla_disp = gs_hu_info-lgpla.
     g_scr0200-lenum_disp = gs_hu_info-lenum.
-    IF g_scr0200-post_qty IS INITIAL.
-      DATA: lv_init_qty TYPE menge_d.
-      lv_init_qty = gs_hu_info-menge.
-      IF lv_init_qty > gs_curr_item-open_qty.
-        lv_init_qty = gs_curr_item-open_qty.
-      ENDIF.
-      g_scr0200-post_qty = |{ lv_init_qty DECIMALS = 3 }|.
-    ENDIF.
 
-    " Calculate pending / remaining open quantity based on scanned/posting quantity
     DATA: lv_calc_open     TYPE menge_d,
-          lv_calc_post_qty TYPE menge_d,
-          lv_pqty_str      TYPE string.
-    lv_pqty_str = g_scr0200-post_qty.
-    REPLACE ALL OCCURRENCES OF ',' IN lv_pqty_str WITH '.'.
-    CONDENSE lv_pqty_str NO-GAPS.
-    TRY.
-        lv_calc_post_qty = lv_pqty_str.
-      CATCH cx_root.
-        lv_calc_post_qty = gs_hu_info-menge.
-    ENDTRY.
+          lv_calc_post_qty TYPE menge_d VALUE 0.
+    LOOP AT gt_pending_hus INTO DATA(ls_pnd_o).
+      lv_calc_post_qty = lv_calc_post_qty + ls_pnd_o-post_qty.
+    ENDLOOP.
     IF lv_calc_post_qty > gs_curr_item-open_qty.
       lv_calc_post_qty = gs_curr_item-open_qty.
     ENDIF.
+    g_scr0200-post_qty = |{ lv_calc_post_qty DECIMALS = 3 }|.
     lv_calc_open = gs_curr_item-open_qty - lv_calc_post_qty.
     IF lv_calc_open < 0.
       lv_calc_open = 0.
@@ -273,7 +264,7 @@ MODULE user_command_0200 INPUT.
 
   CASE save_ok.
     WHEN c_fcode_back OR 'BACK'.
-      CLEAR: gs_hu_info, g_scr0200.
+      CLEAR: gs_hu_info, gt_pending_hus, g_scr0200.
       SET SCREEN 0100.
       LEAVE SCREEN.
 
@@ -281,11 +272,50 @@ MODULE user_command_0200 INPUT.
       LEAVE PROGRAM.
 
     WHEN c_fcode_clear OR 'CLEA'.
-      CLEAR: gs_hu_info, g_scr0200-exidv_scan, g_scr0200-charg_disp,
+      CLEAR: gs_hu_info, gt_pending_hus, g_scr0200-exidv_scan, g_scr0200-charg_disp,
              g_scr0200-ser_count, g_scr0200-vltyp_disp, g_scr0200-vlpla_disp,
              g_scr0200-lenum_disp, g_scr0200-post_qty, g_scr0200-status_msg.
 
     WHEN c_fcode_enter OR space OR '/00'.
+      " If cursor was on POST_QTY and user entered a new quantity, recalculate remaining
+      GET CURSOR FIELD gv_cursor.
+      IF gv_cursor = 'G_SCR0200-POST_QTY' AND gt_pending_hus IS NOT INITIAL.
+        DATA: lv_u_pqty    TYPE menge_d,
+              lv_u_str     TYPE string,
+              lv_last_idx  TYPE i,
+              lv_prev_sum  TYPE menge_d VALUE 0.
+        lv_last_idx = lines( gt_pending_hus ).
+        READ TABLE gt_pending_hus INTO DATA(ls_last_pnd) INDEX lv_last_idx.
+        LOOP AT gt_pending_hus INTO DATA(ls_p_sum) TO lv_last_idx - 1.
+          lv_prev_sum = lv_prev_sum + ls_p_sum-post_qty.
+        ENDLOOP.
+        lv_u_str = g_scr0200-post_qty.
+        REPLACE ALL OCCURRENCES OF ',' IN lv_u_str WITH '.'.
+        CONDENSE lv_u_str NO-GAPS.
+        TRY.
+            lv_u_pqty = lv_u_str - lv_prev_sum.
+          CATCH cx_root.
+            lv_u_pqty = ls_last_pnd-hu_info-menge.
+        ENDTRY.
+        IF lv_u_pqty <= 0.
+          lv_u_pqty = ls_last_pnd-hu_info-menge.
+        ENDIF.
+        IF lv_u_pqty > gs_curr_item-open_qty - lv_prev_sum.
+          lv_u_pqty = gs_curr_item-open_qty - lv_prev_sum.
+        ENDIF.
+        IF lv_u_pqty > ls_last_pnd-hu_info-menge.
+          lv_u_pqty = ls_last_pnd-hu_info-menge.
+        ENDIF.
+        ls_last_pnd-post_qty = lv_u_pqty.
+        MODIFY gt_pending_hus FROM ls_last_pnd INDEX lv_last_idx.
+        DATA(lv_new_tot) = lv_prev_sum + lv_u_pqty.
+        g_scr0200-post_qty = |{ lv_new_tot DECIMALS = 3 }|.
+        DATA(lv_upd_open) = gs_curr_item-open_qty - lv_new_tot.
+        g_scr0200-open_qty = |{ lv_upd_open DECIMALS = 3 }|.
+        g_scr0200-status_msg = |Qty updated ({ lv_new_tot DECIMALS = 3 }). Press Post (F1)|.
+        RETURN.
+      ENDIF.
+
       IF g_scr0200-exidv_scan IS INITIAL.
         g_scr0200-status_msg = 'Please scan Handling Unit (HU) or SU'.
         RETURN.
@@ -316,32 +346,6 @@ MODULE user_command_0200 INPUT.
           MESSAGE s000(00) WITH 'HU or SU is already scan' DISPLAY LIKE 'E'.
           RETURN.
         ENDIF.
-      ENDIF.
-
-      " If cursor was on POST_QTY and user entered a new quantity, recalculate remaining
-      GET CURSOR FIELD gv_cursor.
-      IF gv_cursor = 'G_SCR0200-POST_QTY' AND gs_hu_info-is_valid = abap_true.
-        DATA: lv_u_pqty TYPE menge_d,
-              lv_u_str  TYPE string.
-        lv_u_str = g_scr0200-post_qty.
-        REPLACE ALL OCCURRENCES OF ',' IN lv_u_str WITH '.'.
-        CONDENSE lv_u_str NO-GAPS.
-        TRY.
-            lv_u_pqty = lv_u_str.
-          CATCH cx_root.
-            lv_u_pqty = gs_hu_info-menge.
-        ENDTRY.
-        IF lv_u_pqty > gs_curr_item-open_qty.
-          lv_u_pqty = gs_curr_item-open_qty.
-        ENDIF.
-        IF lv_u_pqty > gs_hu_info-menge.
-          lv_u_pqty = gs_hu_info-menge.
-        ENDIF.
-        g_scr0200-post_qty = |{ lv_u_pqty DECIMALS = 3 }|.
-        DATA(lv_upd_open) = gs_curr_item-open_qty - lv_u_pqty.
-        g_scr0200-open_qty = |{ lv_upd_open DECIMALS = 3 }|.
-        g_scr0200-status_msg = |Qty updated ({ lv_u_pqty DECIMALS = 3 }). Press Post (F1)|.
-        RETURN.
       ENDIF.
 
       " User scanned barcode into the scan field -> validate it
@@ -390,7 +394,7 @@ FORM fetch_document_data.
         lt_return   TYPE bapiret2_t,
         lt_scan_his TYPE zcl_rf_auto_wm_im_transfer=>tt_exidv.
 
-  CLEAR: gs_header, gt_items, gs_curr_item, gs_hu_info, gt_scanned_hus.
+  CLEAR: gs_header, gt_items, gs_curr_item, gs_hu_info, gt_scanned_hus, gt_pending_hus.
   gv_item_idx = 1.
 
   IF g_scr0100-lgnum IS INITIAL.
@@ -504,24 +508,37 @@ FORM validate_scanned_hu.
     ENDIF.
   ENDLOOP.
 
-  " 2. Check if the exact same HU is already active/validated on screen
-  IF gs_hu_info-is_valid = abap_true.
-    DATA: lv_act_raw   TYPE exidv,
-          lv_act_strip TYPE exidv.
-    lv_act_raw = gs_hu_info-exidv.
-    CONDENSE lv_act_raw NO-GAPS.
-    lv_act_strip = lv_act_raw.
-    SHIFT lv_act_strip LEFT DELETING LEADING ' 0'.
+  " 2. Check if already in pending multi-SU scan queue for this screen
+  LOOP AT gt_pending_hus INTO DATA(ls_pnd_chk).
+    DATA: lv_pnd_h_strip TYPE exidv,
+          lv_pnd_s_strip TYPE exidv.
+    lv_pnd_h_strip = ls_pnd_chk-hu_info-exidv.
+    CONDENSE lv_pnd_h_strip NO-GAPS.
+    SHIFT lv_pnd_h_strip LEFT DELETING LEADING ' 0'.
+    lv_pnd_s_strip = ls_pnd_chk-hu_info-lenum.
+    CONDENSE lv_pnd_s_strip NO-GAPS.
+    SHIFT lv_pnd_s_strip LEFT DELETING LEADING ' 0'.
 
-    IF lv_scan_in = lv_act_raw OR lv_scan_strip = lv_act_strip.
+    IF ( lv_pnd_h_strip IS NOT INITIAL AND lv_scan_strip = lv_pnd_h_strip ) OR
+       ( lv_pnd_s_strip IS NOT INITIAL AND lv_scan_strip = lv_pnd_s_strip ).
       g_scr0200-status_msg = 'HU or SU is already scan'.
       MESSAGE s000(00) WITH 'HU or SU is already scan' DISPLAY LIKE 'E'.
-      CLEAR: gs_hu_info, g_scr0200-charg_disp, g_scr0200-ser_count,
-             g_scr0200-vltyp_disp, g_scr0200-vlpla_disp,
-             g_scr0200-lenum_disp, g_scr0200-post_qty.
-      g_scr0200-open_qty = |{ gs_curr_item-open_qty DECIMALS = 3 }|.
+      CLEAR g_scr0200-exidv_scan.
       RETURN.
     ENDIF.
+  ENDLOOP.
+
+  DATA: lv_queued_qty TYPE menge_d VALUE 0,
+        lv_avail_open TYPE menge_d.
+  LOOP AT gt_pending_hus INTO DATA(ls_pnd_q).
+    lv_queued_qty = lv_queued_qty + ls_pnd_q-post_qty.
+  ENDLOOP.
+  lv_avail_open = gs_curr_item-open_qty - lv_queued_qty.
+  IF lv_avail_open <= 0.
+    g_scr0200-status_msg = 'Req qty already scanned. Press Post (F1)'.
+    MESSAGE s000(00) WITH 'Required qty already scanned. Press Post.' DISPLAY LIKE 'E'.
+    CLEAR g_scr0200-exidv_scan.
+    RETURN.
   ENDIF.
 
   CLEAR gs_hu_info.
@@ -534,7 +551,7 @@ FORM validate_scanned_hu.
       iv_werks   = gs_header-werks
       iv_lgort   = gs_header-lgort
       iv_charg   = gs_curr_item-charg
-      iv_req_qty = gs_curr_item-open_qty
+      iv_req_qty = lv_avail_open
       iv_doc_num = gs_header-doc_num
     IMPORTING
       es_hu_info = gs_hu_info
@@ -545,14 +562,11 @@ FORM validate_scanned_hu.
   IF sy-subrc = 0.
     g_scr0200-status_msg = ls_err-message(40).
     MESSAGE s000(00) WITH ls_err-message DISPLAY LIKE 'E'.
-    CLEAR: gs_hu_info, g_scr0200-charg_disp, g_scr0200-ser_count,
-           g_scr0200-vltyp_disp, g_scr0200-vlpla_disp,
-           g_scr0200-lenum_disp, g_scr0200-post_qty.
-    g_scr0200-open_qty = |{ gs_curr_item-open_qty DECIMALS = 3 }|.
+    CLEAR: gs_hu_info, g_scr0200-exidv_scan.
     RETURN.
   ENDIF.
 
-  " 3. Extra verification: Check if resolved HU or SU was already scanned for this reservation
+  " 3. Extra verification: Check if resolved HU or SU was already scanned (posted or queued)
   LOOP AT gt_scanned_hus INTO DATA(lv_prev_res).
     DATA: lv_prev_res_strip TYPE exidv,
           lv_hu_res_strip   TYPE exidv,
@@ -574,10 +588,26 @@ FORM validate_scanned_hu.
        ( lv_su_res_strip IS NOT INITIAL AND lv_su_res_strip = lv_prev_res_strip ).
       g_scr0200-status_msg = 'HU or SU is already scan'.
       MESSAGE s000(00) WITH 'HU or SU is already scan' DISPLAY LIKE 'E'.
-      CLEAR: gs_hu_info, g_scr0200-charg_disp, g_scr0200-ser_count,
-             g_scr0200-vltyp_disp, g_scr0200-vlpla_disp,
-             g_scr0200-lenum_disp, g_scr0200-post_qty.
-      g_scr0200-open_qty = |{ gs_curr_item-open_qty DECIMALS = 3 }|.
+      CLEAR: gs_hu_info, g_scr0200-exidv_scan.
+      RETURN.
+    ENDIF.
+  ENDLOOP.
+
+  LOOP AT gt_pending_hus INTO DATA(ls_pnd_chk2).
+    DATA: lv_p2_h TYPE exidv,
+          lv_p2_s TYPE exidv.
+    lv_p2_h = ls_pnd_chk2-hu_info-exidv.
+    CONDENSE lv_p2_h NO-GAPS.
+    SHIFT lv_p2_h LEFT DELETING LEADING ' 0'.
+    lv_p2_s = ls_pnd_chk2-hu_info-lenum.
+    CONDENSE lv_p2_s NO-GAPS.
+    SHIFT lv_p2_s LEFT DELETING LEADING ' 0'.
+
+    IF ( lv_hu_res_strip IS NOT INITIAL AND lv_hu_res_strip = lv_p2_h ) OR
+       ( lv_su_res_strip IS NOT INITIAL AND lv_su_res_strip = lv_p2_s ).
+      g_scr0200-status_msg = 'HU or SU is already scan'.
+      MESSAGE s000(00) WITH 'HU or SU is already scan' DISPLAY LIKE 'E'.
+      CLEAR: gs_hu_info, g_scr0200-exidv_scan.
       RETURN.
     ENDIF.
   ENDLOOP.
@@ -588,168 +618,122 @@ FORM validate_scanned_hu.
   g_scr0200-vlpla_disp = gs_hu_info-lgpla.
   g_scr0200-lenum_disp = gs_hu_info-lenum.
 
-  " Fetch Qty from selected HU, SU, or Batch, capped at reservation/TR material open quantity
+  " Fetch Qty from selected HU, SU, or Batch, capped at remaining open quantity
   DATA: lv_fetch_qty TYPE menge_d.
   lv_fetch_qty = gs_hu_info-menge.
-  IF lv_fetch_qty > gs_curr_item-open_qty.
-    lv_fetch_qty = gs_curr_item-open_qty.
+  IF lv_fetch_qty > lv_avail_open.
+    lv_fetch_qty = lv_avail_open.
   ENDIF.
+
+  APPEND VALUE ty_pending_hu(
+    hu_info  = gs_hu_info
+    post_qty = lv_fetch_qty
+  ) TO gt_pending_hus.
+
+  DATA: lv_total_pnd TYPE menge_d.
+  lv_total_pnd = lv_queued_qty + lv_fetch_qty.
 
   " Calculate pending / remaining quantity after scan
   DATA: lv_rem_qty TYPE menge_d.
-  lv_rem_qty = gs_curr_item-open_qty - lv_fetch_qty.
+  lv_rem_qty = gs_curr_item-open_qty - lv_total_pnd.
   IF lv_rem_qty < 0.
     lv_rem_qty = 0.
   ENDIF.
 
   g_scr0200-open_qty = |{ lv_rem_qty DECIMALS = 3 }|.
-  g_scr0200-post_qty = |{ lv_fetch_qty DECIMALS = 3 }|.
+  g_scr0200-post_qty = |{ lv_total_pnd DECIMALS = 3 }|.
+  " Blank scan input field after successful validation so it is ready for next scan
+  CLEAR g_scr0200-exidv_scan.
 
   DATA(lv_disp_id) = COND exidv( WHEN gs_hu_info-exidv IS NOT INITIAL THEN gs_hu_info-exidv ELSE gs_hu_info-lenum ).
   IF lv_disp_id IS INITIAL.
     lv_disp_id = gs_hu_info-charg.
   ENDIF.
-  IF lv_rem_qty > 0.
-    g_scr0200-status_msg = |HU/SU { lv_disp_id } valid. Rem: { lv_rem_qty DECIMALS = 3 } { gs_curr_item-meins }. Press Post (F1)|.
-  ELSE.
-    g_scr0200-status_msg = |HU/SU { lv_disp_id } valid ({ lv_fetch_qty DECIMALS = 3 } { gs_curr_item-meins }). Press Post (F1)|.
-  ENDIF.
+  SHIFT lv_disp_id LEFT DELETING LEADING ' 0'.
+  g_scr0200-status_msg = |SU { lv_disp_id } ({ lines( gt_pending_hus ) } scnd). Next/Post(F1)|.
 ENDFORM.
 
 FORM execute_posting.
-  IF g_scr0200-exidv_scan IS INITIAL.
+  IF g_scr0200-exidv_scan IS NOT INITIAL.
+    PERFORM validate_scanned_hu.
+  ENDIF.
+
+  IF gt_pending_hus IS INITIAL.
     g_scr0200-status_msg = 'Please scan Handling Unit (HU) or SU'.
     RETURN.
   ENDIF.
 
-  IF gs_hu_info IS INITIAL OR gs_hu_info-is_valid = abap_false
-     OR ( gs_hu_info-exidv <> g_scr0200-exidv_scan AND gs_hu_info-lenum <> g_scr0200-exidv_scan ).
-    PERFORM validate_scanned_hu.
-    IF gs_hu_info-is_valid = abap_false.
-      RETURN.
-    ENDIF.
-  ENDIF.
+  DATA: lv_ok_cnt   TYPE i VALUE 0,
+        lv_last_doc TYPE string,
+        lv_last_to  TYPE tanum,
+        lv_err_msg  TYPE string.
 
-  IF g_scr0200-post_qty IS INITIAL.
-    DATA: lv_fetch_init TYPE menge_d.
-    lv_fetch_init = gs_hu_info-menge.
-    IF lv_fetch_init > gs_curr_item-open_qty.
-      lv_fetch_init = gs_curr_item-open_qty.
-    ENDIF.
-    g_scr0200-post_qty = |{ lv_fetch_init DECIMALS = 3 }|.
-  ENDIF.
-
-  DATA: lv_qty     TYPE menge_d,
-        lv_qty_str TYPE string.
-
-  lv_qty_str = g_scr0200-post_qty.
-  REPLACE ALL OCCURRENCES OF ',' IN lv_qty_str WITH '.'.
-  CONDENSE lv_qty_str NO-GAPS.
-  TRY.
-      lv_qty = lv_qty_str.
-    CATCH cx_root.
-      g_scr0200-status_msg = 'Invalid Quantity Entered'.
-      RETURN.
-  ENDTRY.
-
-  IF lv_qty <= 0.
-    g_scr0200-status_msg = 'Posting Quantity must be > 0'.
-    RETURN.
-  ENDIF.
-
-  " Rule: It should not allow more than reservation or TR material quantity
-  IF lv_qty > gs_curr_item-open_qty.
-    g_scr0200-status_msg = |Qty exceeds remaining open ({ gs_curr_item-open_qty DECIMALS = 3 })|.
-    RETURN.
-  ENDIF.
-
-  " Rule: Cannot post more than available in the scanned HU/SU or Batch
-  IF lv_qty > gs_hu_info-menge.
-    g_scr0200-status_msg = |Qty exceeds HU/SU qty ({ gs_hu_info-menge DECIMALS = 3 })|.
-    RETURN.
-  ENDIF.
-
-  DATA(ls_result) = go_controller->execute_single_step_posting(
-    is_header   = gs_header
-    is_item     = gs_curr_item
-    is_hu_info  = gs_hu_info
-    iv_post_qty = lv_qty
-  ).
-
-  IF ls_result-success = abap_true.
-    gs_curr_item-picked_qty = gs_curr_item-picked_qty + lv_qty.
-    gs_curr_item-open_qty   = gs_curr_item-target_qty - gs_curr_item-picked_qty.
-    MODIFY gt_items FROM gs_curr_item INDEX gv_item_idx.
-
-    " Record scanned HU/SU in all representations to strictly prevent duplicate scanning in this single reservation
-    APPEND gs_hu_info-exidv TO gt_scanned_hus.
-    DATA: lv_prog_h_strip TYPE exidv.
-    lv_prog_h_strip = gs_hu_info-exidv.
-    SHIFT lv_prog_h_strip LEFT DELETING LEADING ' 0'.
-    APPEND lv_prog_h_strip TO gt_scanned_hus.
-    APPEND |{ lv_prog_h_strip ALPHA = IN }| TO gt_scanned_hus.
-
-    IF gs_hu_info-lenum IS NOT INITIAL AND gs_hu_info-lenum <> gs_hu_info-exidv.
-      APPEND gs_hu_info-lenum TO gt_scanned_hus.
-      DATA: lv_prog_s_strip TYPE exidv.
-      lv_prog_s_strip = gs_hu_info-lenum.
-      SHIFT lv_prog_s_strip LEFT DELETING LEADING ' 0'.
-      APPEND lv_prog_s_strip TO gt_scanned_hus.
-      APPEND |{ lv_prog_s_strip ALPHA = IN }| TO gt_scanned_hus.
-    ENDIF.
-    SORT gt_scanned_hus.
-    DELETE ADJACENT DUPLICATES FROM gt_scanned_hus.
-
-    CLEAR: gs_hu_info, g_scr0200-exidv_scan, g_scr0200-charg_disp,
-           g_scr0200-ser_count, g_scr0200-vltyp_disp, g_scr0200-vlpla_disp,
-           g_scr0200-lenum_disp, g_scr0200-post_qty.
-
-    DATA: lv_mblnr_str TYPE string.
-    lv_mblnr_str = COND #(
-      WHEN ls_result-mblnr IS NOT INITIAL THEN ls_result-mblnr
-      WHEN ls_result-tanum IS NOT INITIAL THEN ls_result-tanum
-      ELSE 'Posted'
+  LOOP AT gt_pending_hus INTO DATA(ls_pnd_item).
+    DATA(ls_result) = go_controller->execute_single_step_posting(
+      is_header   = gs_header
+      is_item     = gs_curr_item
+      is_hu_info  = ls_pnd_item-hu_info
+      iv_post_qty = ls_pnd_item-post_qty
     ).
 
-    IF gs_curr_item-open_qty <= 0.
-      gs_curr_item-status = 'C'.
+    IF ls_result-success = abap_true.
+      lv_ok_cnt = lv_ok_cnt + 1.
+      lv_last_doc = COND #(
+        WHEN ls_result-mblnr IS NOT INITIAL THEN ls_result-mblnr
+        WHEN ls_result-tanum IS NOT INITIAL THEN ls_result-tanum
+        ELSE 'Posted'
+      ).
+      lv_last_to = ls_result-tanum.
+
+      gs_curr_item-picked_qty = gs_curr_item-picked_qty + ls_pnd_item-post_qty.
+      gs_curr_item-open_qty   = gs_curr_item-target_qty - gs_curr_item-picked_qty.
       MODIFY gt_items FROM gs_curr_item INDEX gv_item_idx.
 
-      " Check if any other item remains open
-      DATA: lv_has_other_open_items TYPE abap_bool VALUE abap_false.
-      LOOP AT gt_items INTO DATA(ls_open_test) WHERE open_qty > 0.
-        lv_has_other_open_items = abap_true.
-        EXIT.
-      ENDLOOP.
+      APPEND ls_pnd_item-hu_info-exidv TO gt_scanned_hus.
+      DATA: lv_prog_h_strip TYPE exidv.
+      lv_prog_h_strip = ls_pnd_item-hu_info-exidv.
+      SHIFT lv_prog_h_strip LEFT DELETING LEADING ' 0'.
+      APPEND lv_prog_h_strip TO gt_scanned_hus.
+      APPEND |{ lv_prog_h_strip ALPHA = IN }| TO gt_scanned_hus.
 
-      IF lv_has_other_open_items = abap_true.
-        PERFORM navigate_next_item.
-        IF ls_result-dest_lgpla IS NOT INITIAL.
-          g_scr0200-status_msg = |Success! Bin:{ ls_result-dest_lgtyp }/{ ls_result-dest_lgpla } Next:{ gs_curr_item-item_no }|.
-        ELSE.
-          g_scr0200-status_msg = |Successfully completed! Next: { gs_curr_item-item_no }|.
-        ENDIF.
-        MESSAGE s000(00) WITH |Successfully completed transaction! MIGO: { lv_mblnr_str } TO: { ls_result-tanum } posted.|.
-      ELSE.
-        IF ls_result-dest_lgpla IS NOT INITIAL.
-          g_scr0200-status_msg = |Success! Bin:{ ls_result-dest_lgtyp }/{ ls_result-dest_lgpla } All closed.|.
-        ELSE.
-          g_scr0200-status_msg = 'Successfully completed transaction!'.
-        ENDIF.
-        MESSAGE s000(00) WITH |Successfully completed transaction! MIGO: { lv_mblnr_str } TO: { ls_result-tanum } posted. All closed.|.
+      IF ls_pnd_item-hu_info-lenum IS NOT INITIAL AND ls_pnd_item-hu_info-lenum <> ls_pnd_item-hu_info-exidv.
+        APPEND ls_pnd_item-hu_info-lenum TO gt_scanned_hus.
+        DATA: lv_prog_s_strip TYPE exidv.
+        lv_prog_s_strip = ls_pnd_item-hu_info-lenum.
+        SHIFT lv_prog_s_strip LEFT DELETING LEADING ' 0'.
+        APPEND lv_prog_s_strip TO gt_scanned_hus.
+        APPEND |{ lv_prog_s_strip ALPHA = IN }| TO gt_scanned_hus.
       ENDIF.
     ELSE.
-      IF ls_result-dest_lgpla IS NOT INITIAL.
-        g_scr0200-status_msg = |Success! Bin:{ ls_result-dest_lgtyp }/{ ls_result-dest_lgpla } Rem:{ gs_curr_item-open_qty DECIMALS = 0 }|.
-      ELSE.
-        g_scr0200-status_msg = |Successfully completed! Rem: { gs_curr_item-open_qty DECIMALS = 0 }|.
-      ENDIF.
-      MESSAGE s000(00) WITH |Successfully completed transaction! MIGO: { lv_mblnr_str } TO: { ls_result-tanum } posted.|.
+      lv_err_msg = ls_result-rf_message.
+      EXIT.
     ENDIF.
-  ELSE.
-    g_scr0200-status_msg = ls_result-rf_message.
-    MESSAGE s000(00) WITH ls_result-rf_message DISPLAY LIKE 'E'.
+  ENDLOOP.
+
+  SORT gt_scanned_hus.
+  DELETE ADJACENT DUPLICATES FROM gt_scanned_hus.
+
+  IF lv_err_msg IS NOT INITIAL.
+    " Remove already-posted entries from queue so user does not repost them
+    IF lv_ok_cnt > 0.
+      DELETE gt_pending_hus FROM 1 TO lv_ok_cnt.
+    ENDIF.
+    g_scr0200-status_msg = lv_err_msg.
+    MESSAGE s000(00) WITH lv_err_msg DISPLAY LIKE 'E'.
+    RETURN.
   ENDIF.
+
+  IF gs_curr_item-open_qty <= 0.
+    gs_curr_item-status = 'C'.
+    MODIFY gt_items FROM gs_curr_item INDEX gv_item_idx.
+  ENDIF.
+
+  " Redirect back to Home screen (0100) after successful multi-SU transaction posting
+  CLEAR: gs_header, gt_items, gs_curr_item, gs_hu_info, gt_pending_hus, g_scr0200, g_scr0100-doc_num.
+  g_scr0100-msg = |Posted { lv_ok_cnt } SU. MIGO:{ lv_last_doc } TO:{ lv_last_to }|.
+  MESSAGE s000(00) WITH |Posted { lv_ok_cnt } SU(s)! MIGO: { lv_last_doc } TO: { lv_last_to } confirmed.|.
+  SET SCREEN 0100.
+  LEAVE SCREEN.
 ENDFORM.
 
 FORM navigate_next_item.
@@ -763,7 +747,7 @@ FORM navigate_next_item.
 
     READ TABLE gt_items INTO gs_curr_item INDEX gv_item_idx.
     IF gs_curr_item-open_qty > 0.
-      CLEAR: gs_hu_info, g_scr0200-exidv_scan, g_scr0200-charg_disp,
+      CLEAR: gs_hu_info, gt_pending_hus, g_scr0200-exidv_scan, g_scr0200-charg_disp,
              g_scr0200-ser_count, g_scr0200-vltyp_disp, g_scr0200-vlpla_disp,
              g_scr0200-lenum_disp, g_scr0200-post_qty.
       RETURN.
@@ -781,7 +765,7 @@ FORM navigate_prev_item.
   ENDIF.
 
   READ TABLE gt_items INTO gs_curr_item INDEX gv_item_idx.
-  CLEAR: gs_hu_info, g_scr0200-exidv_scan, g_scr0200-charg_disp,
+  CLEAR: gs_hu_info, gt_pending_hus, g_scr0200-exidv_scan, g_scr0200-charg_disp,
          g_scr0200-ser_count, g_scr0200-vltyp_disp, g_scr0200-vlpla_disp,
          g_scr0200-lenum_disp, g_scr0200-post_qty.
   g_scr0200-status_msg = |Item { gs_curr_item-item_no } loaded.|.

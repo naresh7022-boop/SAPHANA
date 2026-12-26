@@ -267,7 +267,10 @@ DATA: gt_final       TYPE TABLE OF ty_final,
       gv_approval_status TYPE c LENGTH 10 VALUE 'DRAFT',
       gv_appr_items_cnt  TYPE i VALUE 0,
       gv_pend_items_cnt  TYPE i VALUE 0,
-      gv_rej_items_cnt   TYPE i VALUE 0.
+      gv_rej_items_cnt   TYPE i VALUE 0,
+      gv_from_html_action TYPE abap_bool VALUE abap_false,
+      gv_html_banner_msg  TYPE string,
+      gv_html_banner_type TYPE c LENGTH 1.
 
 *----------------------------------------------------------------------*
 * Selection Screen
@@ -281,7 +284,7 @@ SELECTION-SCREEN BEGIN OF BLOCK b1 WITH FRAME TITLE t_b1.
 SELECTION-SCREEN END OF BLOCK b1.
 
 SELECTION-SCREEN BEGIN OF BLOCK b2 WITH FRAME TITLE t_b2.
-  PARAMETERS: p_bsart TYPE ekko-bsart DEFAULT 'NB',
+  PARAMETERS: p_bsart TYPE ekko-bsart DEFAULT 'ZDOM',
               p_test  AS CHECKBOX DEFAULT ' '.
 SELECTION-SCREEN END OF BLOCK b2.
 
@@ -562,10 +565,18 @@ FORM get_data.
       INNER JOIN ekko AS k ON p~ebeln = k~ebeln
       WHERE k~bstyp = 'F'
         AND p~loekz = @space
-        AND ( ( p~anfnr IN @lr_rfqs AND p~anfnr <> @space )
-           OR ( p~bednr IN @lr_rfqs AND p~bednr <> @space ) )
+        AND p~anfnr IN @lr_rfqs
       ORDER BY p~ebeln DESCENDING
       INTO CORRESPONDING FIELDS OF TABLE @lt_existing_pos.
+
+    SELECT p~ebeln, p~ebelp, p~matnr, p~anfnr, p~anfps, p~bednr, k~lifnr, k~submi
+      FROM ekpo AS p
+      INNER JOIN ekko AS k ON p~ebeln = k~ebeln
+      WHERE k~bstyp = 'F'
+        AND p~loekz = @space
+        AND p~bednr IN @lr_rfqs
+      ORDER BY p~ebeln DESCENDING
+      APPENDING CORRESPONDING FIELDS OF TABLE @lt_existing_pos.
   ENDIF.
 
   IF s_submi IS NOT INITIAL.
@@ -678,19 +689,39 @@ FORM get_data.
   DELETE ADJACENT DUPLICATES FROM lr_mat_all COMPARING low.
 
   IF lr_mat_all IS NOT INITIAL.
-    SELECT p~matnr, p~ebeln, p~ebelp, p~netpr, p~peinh, p~meins,
-           k~waers, k~bedat, k~lifnr, l~name1
-      FROM ekpo AS p
-      INNER JOIN ekko AS k ON p~ebeln = k~ebeln
-      LEFT JOIN lfa1 AS l ON k~lifnr = l~lifnr
-      WHERE k~bstyp = 'F'
-        AND p~loekz = @space
-        AND p~matnr IN @lr_mat_all
-        AND p~netpr > 0
-      ORDER BY p~matnr ASCENDING, k~bedat DESCENDING, p~ebeln DESCENDING
-      INTO TABLE @lt_lpp.
+    DATA: ls_lpp_one TYPE ty_lpp.
+    LOOP AT lr_mat_all INTO DATA(ls_mat_rng).
+      CLEAR ls_lpp_one.
+      SELECT p~matnr, p~ebeln, p~ebelp, p~netpr, p~peinh, p~meins,
+             k~waers, k~bedat, k~lifnr
+        FROM ekpo AS p
+        INNER JOIN ekko AS k ON p~ebeln = k~ebeln
+        WHERE k~bstyp = 'F'
+          AND p~loekz = @space
+          AND p~matnr = @ls_mat_rng-low
+          AND p~netpr > 0
+        ORDER BY k~bedat DESCENDING, p~ebeln DESCENDING
+        INTO CORRESPONDING FIELDS OF @ls_lpp_one
+        UP TO 1 ROWS.
+      ENDSELECT.
+      IF ls_lpp_one-ebeln IS NOT INITIAL.
+        APPEND ls_lpp_one TO lt_lpp.
+      ENDIF.
+    ENDLOOP.
 
-    DELETE ADJACENT DUPLICATES FROM lt_lpp COMPARING matnr.
+    IF lt_lpp IS NOT INITIAL.
+      SELECT lifnr, name1 FROM lfa1
+        FOR ALL ENTRIES IN @lt_lpp
+        WHERE lifnr = @lt_lpp-lifnr
+        INTO TABLE @DATA(lt_lpp_vend).
+      SORT lt_lpp_vend BY lifnr.
+      LOOP AT lt_lpp ASSIGNING FIELD-SYMBOL(<fs_lpp_n>).
+        READ TABLE lt_lpp_vend INTO DATA(ls_lv_n) WITH KEY lifnr = <fs_lpp_n>-lifnr BINARY SEARCH.
+        IF sy-subrc = 0.
+          <fs_lpp_n>-name1 = ls_lv_n-name1.
+        ENDIF.
+      ENDLOOP.
+    ENDIF.
   ENDIF.
 
   " Ensure knumv is populated for all quotation headers and items
@@ -3003,16 +3034,18 @@ FORM create_po_for_selected USING pv_tabindex TYPE slis_selfield-tabindex.
   CLEAR lt_sel_items.
 
   IF gv_is_approver = abap_true.
-    MESSAGE 'Approval completed. Only creator/requester can create Purchase Orders.'
-      TYPE 'S' DISPLAY LIKE 'E'.
+    gv_html_banner_type = 'E'.
+    gv_html_banner_msg  = 'Approval completed. Only creator/requester can create Purchase Orders.'.
+    MESSAGE gv_html_banner_msg TYPE 'S' DISPLAY LIKE 'E'.
     RETURN.
   ENDIF.
 
   " Check if all items in this collective group already have POs
   READ TABLE gt_item_ref WITH KEY po_number = space TRANSPORTING NO FIELDS.
   IF sy-subrc <> 0.
-    MESSAGE 'All items in this collective group already have Purchase Orders created.'
-      TYPE 'S' DISPLAY LIKE 'E'.
+    gv_html_banner_type = 'W'.
+    gv_html_banner_msg  = 'All items in this collective group already have Purchase Orders created.'.
+    MESSAGE gv_html_banner_msg TYPE 'S' DISPLAY LIKE 'E'.
     RETURN.
   ENDIF.
 
@@ -3108,12 +3141,13 @@ FORM create_po_for_selected USING pv_tabindex TYPE slis_selfield-tabindex.
 
   " Step 3: Validate collected items
   IF lt_sel_items IS INITIAL.
+    gv_html_banner_type = 'E'.
     IF lv_unappr_cnt > 0.
-      MESSAGE 'PO creation blocked: Selected line items are not approved by HOD. Only Approved items can be converted to PO.'
-        TYPE 'E'.
+      gv_html_banner_msg = 'PO creation blocked: Selected line items are not approved by HOD. Only Approved items can be converted to PO.'.
+      MESSAGE gv_html_banner_msg TYPE 'S' DISPLAY LIKE 'E'.
     ELSE.
-      MESSAGE 'PO creation blocked: No approved line items found for PO creation. Draft or Rejected items cannot be converted.'
-        TYPE 'E'.
+      gv_html_banner_msg = 'PO creation blocked: No approved line items found for PO creation. Draft or Rejected items cannot be converted.'.
+      MESSAGE gv_html_banner_msg TYPE 'S' DISPLAY LIKE 'E'.
     ENDIF.
     RETURN.
   ENDIF.
@@ -3160,22 +3194,26 @@ FORM create_po_for_selected USING pv_tabindex TYPE slis_selfield-tabindex.
     ENDIF.
   ENDIF.
 
-  CALL FUNCTION 'POPUP_TO_CONFIRM'
-    EXPORTING
-      titlebar              = 'Confirm PO Creation'
-      text_question         = lv_msg
-      text_button_1         = 'Yes, Create PO'
-      text_button_2         = 'Cancel'
-      default_button        = '1'
-      display_cancel_button = ' '
-    IMPORTING
-      answer                = lv_answer
-    EXCEPTIONS
-      OTHERS                = 1.
+  IF gv_from_html_action = abap_true.
+    lv_answer = '1'.
+  ELSE.
+    CALL FUNCTION 'POPUP_TO_CONFIRM'
+      EXPORTING
+        titlebar              = 'Confirm PO Creation'
+        text_question         = lv_msg
+        text_button_1         = 'Yes, Create PO'
+        text_button_2         = 'Cancel'
+        default_button        = '1'
+        display_cancel_button = ' '
+      IMPORTING
+        answer                = lv_answer
+      EXCEPTIONS
+        OTHERS                = 1.
 
-  IF lv_answer NE '1'.
-    MESSAGE 'PO Creation cancelled by user.' TYPE 'S'.
-    RETURN.
+    IF lv_answer NE '1'.
+      MESSAGE 'PO Creation cancelled by user.' TYPE 'S'.
+      RETURN.
+    ENDIF.
   ENDIF.
 
   DATA: lt_created_pos TYPE STANDARD TABLE OF string WITH DEFAULT KEY,
@@ -3193,9 +3231,13 @@ FORM create_po_for_selected USING pv_tabindex TYPE slis_selfield-tabindex.
 
   IF p_test = abap_true.
     IF lv_last_err IS NOT INITIAL.
-      MESSAGE |Simulation error: { lv_last_err }| TYPE 'S' DISPLAY LIKE 'E'.
+      gv_html_banner_type = 'E'.
+      gv_html_banner_msg  = |Simulation error: { lv_last_err }|.
+      MESSAGE gv_html_banner_msg TYPE 'S' DISPLAY LIKE 'E'.
     ELSE.
-      MESSAGE 'SIMULATION SUCCESSFUL: PO validated with 0 errors.' TYPE 'S'.
+      gv_html_banner_type = 'S'.
+      gv_html_banner_msg  = 'SIMULATION SUCCESSFUL: PO validated with 0 errors.'.
+      MESSAGE gv_html_banner_msg TYPE 'S'.
     ENDIF.
   ELSEIF lines( lt_created_pos ) > 0.
     DATA: lv_summary TYPE string.
@@ -3207,12 +3249,18 @@ FORM create_po_for_selected USING pv_tabindex TYPE slis_selfield-tabindex.
         lv_summary = |{ lv_summary }, { lv_cpo }|.
       ENDIF.
     ENDLOOP.
-    MESSAGE |PO Created Successfully: { lv_summary }| TYPE 'S'.
+    gv_html_banner_type = 'S'.
+    gv_html_banner_msg  = |PO Created Successfully: { lv_summary }|.
+    MESSAGE gv_html_banner_msg TYPE 'S'.
   ELSE.
     IF lv_last_err IS NOT INITIAL.
-      MESSAGE |PO creation failed: { lv_last_err }| TYPE 'S' DISPLAY LIKE 'E'.
+      gv_html_banner_type = 'E'.
+      gv_html_banner_msg  = |PO creation failed: { lv_last_err }|.
+      MESSAGE gv_html_banner_msg TYPE 'S' DISPLAY LIKE 'E'.
     ELSE.
-      MESSAGE 'Purchase Order could not be created. Please review quotation data.' TYPE 'W'.
+      gv_html_banner_type = 'W'.
+      gv_html_banner_msg  = 'Purchase Order could not be created. Please review quotation data.'.
+      MESSAGE gv_html_banner_msg TYPE 'W'.
     ENDIF.
   ENDIF.
 
@@ -3234,13 +3282,16 @@ FORM create_po_for_single_item USING pv_ebelp TYPE ekpo-ebelp.
   READ TABLE gt_item_ref ASSIGNING FIELD-SYMBOL(<fs_ref>) WITH KEY ebelp = pv_ebelp.
   IF sy-subrc = 0.
     IF <fs_ref>-po_number IS NOT INITIAL.
-      MESSAGE |PO { <fs_ref>-po_number } already created for Item { pv_ebelp }.| TYPE 'W'.
+      gv_html_banner_type = 'W'.
+      gv_html_banner_msg  = |PO { <fs_ref>-po_number } already created for Item { pv_ebelp }.|.
+      MESSAGE gv_html_banner_msg TYPE 'W'.
       RETURN.
     ENDIF.
 
     IF <fs_ref>-appr_status <> 'X'.
-      MESSAGE |PO creation blocked: Item { pv_ebelp } is not approved by HOD. Only Approved items can be converted to PO.|
-        TYPE 'E'.
+      gv_html_banner_type = 'E'.
+      gv_html_banner_msg  = |PO creation blocked: Item { pv_ebelp } is not approved by HOD. Only Approved items can be converted to PO.|.
+      MESSAGE gv_html_banner_msg TYPE 'S' DISPLAY LIKE 'E'.
       RETURN.
     ENDIF.
 
@@ -3300,7 +3351,7 @@ FORM execute_bapi_po_create USING ps_vend     TYPE ty_vend_group
 
   " Header
   ls_poheader-comp_code  = COND #( WHEN ps_vend-bukrs IS NOT INITIAL THEN ps_vend-bukrs ELSE '1000' ).
-  ls_poheader-doc_type   = COND #( WHEN p_bsart IS NOT INITIAL THEN p_bsart ELSE 'NB' ).
+  ls_poheader-doc_type   = COND #( WHEN p_bsart IS NOT INITIAL THEN p_bsart ELSE 'ZDOM' ).
   ls_poheader-vendor     = ps_vend-lifnr.
   ls_poheader-purch_org  = COND #( WHEN ps_vend-ekorg IS NOT INITIAL THEN ps_vend-ekorg ELSE 'AE01' ).
   ls_poheader-pur_group  = COND #( WHEN ps_vend-ekgrp IS NOT INITIAL THEN ps_vend-ekgrp ELSE '101' ).
@@ -3505,6 +3556,7 @@ FORM execute_bapi_po_create USING ps_vend     TYPE ty_vend_group
     ls_poitem-trackingno  = ls_item-sel_ebeln.
     ls_poitem-rfq_no      = ls_item-sel_ebeln.
     ls_poitem-rfq_item    = ls_item-sel_ebelp.
+    ls_poitem-gr_ind      = abap_true.
 
     ls_poitemx-po_item     = lv_item_no.
     ls_poitemx-po_itemx    = abap_true.
@@ -3519,6 +3571,7 @@ FORM execute_bapi_po_create USING ps_vend     TYPE ty_vend_group
     ls_poitemx-trackingno  = abap_true.
     ls_poitemx-rfq_no      = abap_true.
     ls_poitemx-rfq_item    = abap_true.
+    ls_poitemx-gr_ind      = abap_true.
 
     APPEND ls_poitem TO lt_poitem.
     APPEND ls_poitemx TO lt_poitemx.
@@ -4086,6 +4139,39 @@ FORM render_html.
     '  background: linear-gradient(90deg, #dcfce7 0%, #bbf7d0 100%); font-weight: 800; font-size: 12px; color: #166534;' &&
     '  border-top: 2px solid #16a34a; border-bottom: 2px solid #16a34a; border-left: 1px solid #86efac; border-right: 1px solid #86efac;' &&
     '}' &&
+    '.pqc-modal-backdrop {' &&
+    '  display: none; position: fixed; top: 0; left: 0; right: 0; bottom: 0;' &&
+    '  background: rgba(15, 23, 42, 0.55); z-index: 99999;' &&
+    '  align-items: center; justify-content: center;' &&
+    '}' &&
+    '.pqc-modal-backdrop.is-open { display: flex; }' &&
+    '.pqc-modal-box {' &&
+    '  background: #ffffff; border-radius: 8px; width: 420px; max-width: 92vw;' &&
+    '  box-shadow: 0 20px 25px -5px rgba(0,0,0,0.2), 0 10px 10px -5px rgba(0,0,0,0.1);' &&
+    '  border: 1px solid #cbd5e1; overflow: hidden; font-family: "Segoe UI", Arial, sans-serif;' &&
+    '}' &&
+    '.pqc-modal-hdr {' &&
+    '  background: #f8fafc; padding: 12px 16px; border-bottom: 1px solid #e2e8f0;' &&
+    '  font-size: 14px; font-weight: 700; color: #0f172a; display: flex; justify-content: space-between; align-items: center;' &&
+    '}' &&
+    '.pqc-modal-body { padding: 14px 16px; font-size: 12.5px; color: #334155; line-height: 1.45; }' &&
+    '.pqc-modal-input {' &&
+    '  width: 100%; box-sizing: border-box; margin-top: 10px; padding: 8px 10px;' &&
+    '  border: 1px solid #94a3b8; border-radius: 5px; font-size: 12.5px; font-family: inherit; resize: vertical;' &&
+    '}' &&
+    '.pqc-modal-err { color: #dc2626; font-size: 11.5px; font-weight: 600; margin-top: 6px; display: none; }' &&
+    '.pqc-modal-ftr {' &&
+    '  padding: 10px 16px; background: #f8fafc; border-top: 1px solid #e2e8f0;' &&
+    '  display: flex; justify-content: flex-end; gap: 8px;' &&
+    '}' &&
+    '.pqc-modal-btn-cancel {' &&
+    '  background: #ffffff; color: #334155; border: 1px solid #cbd5e1; border-radius: 5px;' &&
+    '  padding: 6px 14px; font-size: 12px; font-weight: 600; cursor: pointer;' &&
+    '}' &&
+    '.pqc-modal-btn-ok {' &&
+    '  background: #2563eb; color: #ffffff; border: 1px solid transparent; border-radius: 5px;' &&
+    '  padding: 6px 14px; font-size: 12px; font-weight: 700; text-decoration: none; display: inline-block; cursor: pointer;' &&
+    '}' &&
     '</style>'.
 
   DATA: lv_appr_badge   TYPE string,
@@ -4213,12 +4299,12 @@ FORM render_html.
     DATA(lv_ready_submit) = lv_unsub_cnt + lv_rej_cnt.
     IF lv_ready_submit > 0.
       lv_appr_actions =
-        |<a href="SAPEVENT:SUBMIT_APPROVAL" onclick="if (!confirm('Submit items to HOD for approval?')) return false;" class="btn-appr-submit"| &&
+        |<a href="SAPEVENT:SUBMIT_APPROVAL" onclick="return confirmSubmitApproval();" class="btn-appr-submit"| &&
         | title="Submit items to HOD for approval">&#128228; Send for Approval ({ lv_ready_submit })</a>|.
     ENDIF.
     IF lv_appr_cnt > 0.
       lv_appr_actions = lv_appr_actions &&
-        | <a href="SAPEVENT:CREATE_PO" onclick="if (!confirm('Proceed to create Purchase Orders for approved items?')) return false;" class="btn-po">&#128722; Create PO ({ lv_appr_cnt } Approved)</a>|.
+        | <a href="SAPEVENT:CREATE_PO" onclick="return confirmCreatePo();" class="btn-po">&#128722; Create PO ({ lv_appr_cnt } Approved)</a>|.
     ENDIF.
   ENDIF.
 
@@ -4322,41 +4408,40 @@ FORM render_html.
     ) &&
     '  </div>' &&
     '  <div class="top-right">' &&
-    COND string(
-      WHEN lv_selected_frt_tot > 0 THEN
-        |    <span class="val-summary" title="Basic Total: ₹{ lv_fmt_sel_mat } + Delivery: ₹{ lv_fmt_sel_frt } = Landed ₹{ lv_fmt_sel_tot }">Selected: &#8377;{ lv_fmt_sel_mat }| &&
-        | <span style="font-size:11px;font-weight:600;color:#b45309;">(+&#8377;{ lv_fmt_sel_frt } Delivery = &#8377;{ lv_fmt_sel_tot })</span></span>|
-      ELSE
-        |    <span class="val-summary">Selected: &#8377;{ lv_fmt_sel_mat }</span>|
-    ) &&
-    COND string(
-      WHEN lv_is_price_locked = abap_true THEN
-        '    <div class="rate-box" style="background:#f1f5f9;border-color:#cbd5e1;" title="Comparison is In Approval / Approved - Interest Rate is locked">' &&
-        '      <span style="font-weight:700;color:#64748b;">&#128274; Rate:</span>' &&
-        |      <input type="number" id="inpRate" value="{ p_rate DECIMALS = 2 }" class="rate-input" disabled readonly| &&
-        '             style="background:#e2e8f0;color:#64748b;cursor:not-allowed;border-color:#cbd5e1;" title="Rate cannot be changed while in approval or approved" />' &&
-        '      <span style="font-weight:700;color:#64748b;">%</span>' &&
-        '      <span class="btn-apply" style="background:#94a3b8;cursor:not-allowed;color:#ffffff;box-shadow:none;" title="Modifications locked">&#128274; Locked</span>' &&
-        '    </div>'
-      ELSE
-        '    <div class="rate-box">' &&
-        '      <span>Rate:</span>' &&
-        |      <input type="number" id="inpRate" value="{ p_rate DECIMALS = 2 }" step="0.25" class="rate-input"| &&
-        |             oninput="onRateInput(this.value);" onchange="onRateInput(this.value);" | &&
-        'onkeydown="if(event.key===''Enter''||event.keyCode===13){doApplyRate();return false;}" ' &&
-        'title="Enter manual interest rate percentage and press Enter or Apply" />' &&
-        '      <span>%</span>' &&
-        |      <a id="btnApplyRate" href="SAPEVENT:SET_RATE?rate={ p_rate DECIMALS = 2 }" onclick="return applyRate(event);" class="btn-apply" title="Apply interest rate and recalculate">&#10003; Apply</a>| &&
-        '      <span id="rateNotice" style="display:none;font-size:10.5px;font-weight:700;color:#047857;background:#d1fae5;padding:2px 8px;border-radius:4px;border:1px solid #a7f3d0;margin-left:4px;"></span>' &&
-        '    </div>'
-    ) &&
     '    <a href="SAPEVENT:REFRESH" class="btn-refresh">&#128260; Refresh</a>' &&
     lv_appr_actions &&
     '  </div>' &&
     '</div>'.
 
+  DATA: lv_status_banner TYPE string.
+  CLEAR lv_status_banner.
+  IF gv_html_banner_msg IS NOT INITIAL.
+    DATA(lv_bnr_bg)  = COND string( WHEN gv_html_banner_type = 'S' THEN '#ecfdf5'
+                                    WHEN gv_html_banner_type = 'E' THEN '#fef2f2'
+                                    ELSE '#fffbeb' ).
+    DATA(lv_bnr_bd)  = COND string( WHEN gv_html_banner_type = 'S' THEN '#10b981'
+                                    WHEN gv_html_banner_type = 'E' THEN '#ef4444'
+                                    ELSE '#f59e0b' ).
+    DATA(lv_bnr_fg)  = COND string( WHEN gv_html_banner_type = 'S' THEN '#065f46'
+                                    WHEN gv_html_banner_type = 'E' THEN '#991b1b'
+                                    ELSE '#92400e' ).
+    DATA(lv_bnr_ico) = COND string( WHEN gv_html_banner_type = 'S' THEN '&#10003;'
+                                    WHEN gv_html_banner_type = 'E' THEN '&#10007;'
+                                    ELSE '&#9888;' ).
+    lv_status_banner =
+      |<div id="pqcStatusBanner" style="margin:0 0 10px 0;padding:8px 12px;| &&
+      |background:{ lv_bnr_bg };border:1px solid { lv_bnr_bd };border-left:4px solid { lv_bnr_bd };| &&
+      |border-radius:6px;color:{ lv_bnr_fg };font-size:12px;font-weight:700;| &&
+      |display:flex;justify-content:space-between;align-items:center;gap:10px;">| &&
+      |  <span>{ lv_bnr_ico } { escape( val = gv_html_banner_msg format = cl_abap_format=>e_html_text ) }</span>| &&
+      |  <span onclick="this.parentElement.style.display='none';" style="cursor:pointer;font-size:14px;opacity:0.7;">&#10005;</span>| &&
+      |</div>|.
+    CLEAR: gv_html_banner_msg, gv_html_banner_type.
+  ENDIF.
+
   " Table header
   lv_html = lv_html &&
+    lv_status_banner &&
     lv_rej_banner &&
     lv_appr_lock_banner &&
     '<div class="table-wrapper">' &&
@@ -4468,7 +4553,7 @@ FORM render_html.
         '    </a>' &&
         '  </td>' &&
         |  <td style="text-align: center; font-weight: 600; color: #64748b;">{ ls_item-ebelp }</td>| &&
-        |  <td><div class="mat-code">{ ls_item-matnr }</div></td>| &&
+        |  <td><div class="mat-code">{ ls_item-matnr ALPHA = OUT }</div></td>| &&
         |  <td><div class="mat-desc">{ ls_item-txz01 }</div></td>| &&
         |  <td style="text-align: right;"><div class="mat-qty">{ lv_qty_str } { ls_item-meins }</div></td>|.
     ELSEIF ls_item-appr_status = 'X'.
@@ -4479,7 +4564,7 @@ FORM render_html.
         '          title="Item is Approved">&#10003;</span>' &&
         '  </td>' &&
         |  <td style="text-align: center; font-weight: 600; color: #64748b;">{ ls_item-ebelp }</td>| &&
-        |  <td><div class="mat-code">{ ls_item-matnr }</div></td>| &&
+        |  <td><div class="mat-code">{ ls_item-matnr ALPHA = OUT }</div></td>| &&
         |  <td><div class="mat-desc">{ ls_item-txz01 }</div></td>| &&
         |  <td style="text-align: right;"><div class="mat-qty">{ lv_qty_str } { ls_item-meins }</div></td>|.
     ELSEIF ls_item-appr_status = 'R'.
@@ -4490,7 +4575,7 @@ FORM render_html.
         '          title="Item is Rejected &#183; Resend for Approval">&#10007;</span>' &&
         '  </td>' &&
         |  <td style="text-align: center; font-weight: 600; color: #64748b;">{ ls_item-ebelp }</td>| &&
-        |  <td><div class="mat-code">{ ls_item-matnr }</div></td>| &&
+        |  <td><div class="mat-code">{ ls_item-matnr ALPHA = OUT }</div></td>| &&
         |  <td><div class="mat-desc">{ ls_item-txz01 }</div></td>| &&
         |  <td style="text-align: right;"><div class="mat-qty">{ lv_qty_str } { ls_item-meins }</div></td>|.
     ELSEIF ls_item-user_pref = 'X'.
@@ -4501,7 +4586,7 @@ FORM render_html.
         '          title="Item is in Approval Process">&#9203;</span>' &&
         '  </td>' &&
         |  <td style="text-align: center; font-weight: 600; color: #64748b;">{ ls_item-ebelp }</td>| &&
-        |  <td><div class="mat-code">{ ls_item-matnr }</div></td>| &&
+        |  <td><div class="mat-code">{ ls_item-matnr ALPHA = OUT }</div></td>| &&
         |  <td><div class="mat-desc">{ ls_item-txz01 }</div></td>| &&
         |  <td style="text-align: right;"><div class="mat-qty">{ lv_qty_str } { ls_item-meins }</div></td>|.
     ELSE.
@@ -4518,7 +4603,7 @@ FORM render_html.
         '    </a>' &&
         '  </td>' &&
         |  <td style="text-align: center; font-weight: 600; color: #64748b;">{ ls_item-ebelp }</td>| &&
-        |  <td><div class="mat-code">{ ls_item-matnr }</div></td>| &&
+        |  <td><div class="mat-code">{ ls_item-matnr ALPHA = OUT }</div></td>| &&
         |  <td><div class="mat-desc">{ ls_item-txz01 }</div></td>| &&
         |  <td style="text-align: right;"><div class="mat-qty">{ lv_qty_str } { ls_item-meins }</div></td>|.
     ENDIF.
@@ -4880,7 +4965,9 @@ FORM render_html.
             COND string(
               WHEN gv_is_approver = abap_false AND ls_item-po_number IS INITIAL
                    AND ls_item-appr_status IS INITIAL AND ls_item-user_pref IS INITIAL THEN
-                |  <a href="SAPEVENT:EDIT_REMARK?item={ ls_item-ebelp }" onclick="return promptEditRemark('{ ls_item-ebelp }', '{ ls_item-user_remark }');"| &&
+                |  <a href="SAPEVENT:EDIT_REMARK?item={ ls_item-ebelp }"| &&
+                | data-remark="{ escape( val = ls_item-user_remark format = cl_abap_format=>e_html_attr ) }"| &&
+                | onclick="return promptEditRemark('{ ls_item-ebelp }', this.getAttribute('data-remark'));"| &&
                 ' style="font-size:9px;color:#2563eb;text-decoration:underline;">[Edit Reason]</a>'
               ELSE ''
             ) &&
@@ -4948,7 +5035,7 @@ FORM render_html.
               '  <span style="background:#16a34a;color:#ffffff;padding:2px 8px;border-radius:3px;font-weight:700;font-size:10px;">' &&
               '    &#10003; Approved' &&
               '  </span>' &&
-              |  <a href="SAPEVENT:CREATE_PO_SINGLE?item={ ls_item-ebelp }" onclick="if (!confirm('Create PO for Item { ls_item-ebelp }?')) return false;"| &&
+              |  <a href="SAPEVENT:CREATE_PO_SINGLE?item={ ls_item-ebelp }" onclick="return confirmCreatePoSingle('{ ls_item-ebelp }');"| &&
               ' class="btn-po" style="font-size:10px;padding:2px 8px;" title="Create PO">&#128722; Create PO</a>' &&
               '</div>'.
           ENDIF.
@@ -4969,7 +5056,7 @@ FORM render_html.
             ELSE
               |  <a href="SAPEVENT:ME47?ebeln={ ls_item-sel_ebeln }" class="btn-refresh"| &&
               ' style="font-size:10px;padding:2px 6px;" title="Maintain dates/prices in ME47">&#9998; Edit ME47</a>' &&
-              |  <a href="SAPEVENT:SUBMIT_SINGLE?item={ ls_item-ebelp }" onclick="if (!confirm('Resend Item { ls_item-ebelp } for approval?')) return false;" class="btn-pill-sel"| &&
+              |  <a href="SAPEVENT:SUBMIT_SINGLE?item={ ls_item-ebelp }" onclick="return confirmSubmitSingle('{ ls_item-ebelp }', true);" class="btn-pill-sel"| &&
               ' style="font-size:10px;padding:2px 6px;background:#f59e0b;color:#fff;"' &&
               ' title="Resend this item to HOD for approval">&#128228; Resend for Approval</a>'
           ) &&
@@ -5012,7 +5099,7 @@ FORM render_html.
               '  <span style="background:#64748b;color:#ffffff;padding:2px 8px;border-radius:3px;font-weight:600;font-size:10px;">' &&
               '    Draft' &&
               '  </span>' &&
-              |  <a href="SAPEVENT:SUBMIT_SINGLE?item={ ls_item-ebelp }" onclick="if (!confirm('Submit Item { ls_item-ebelp } for approval?')) return false;" class="btn-pill-sel"| &&
+              |  <a href="SAPEVENT:SUBMIT_SINGLE?item={ ls_item-ebelp }" onclick="return confirmSubmitSingle('{ ls_item-ebelp }', false);" class="btn-pill-sel"| &&
               ' style="font-size:10px;padding:2px 6px;background:#f59e0b;color:#fff;"' &&
               ' title="Send this item for approval">&#128228; Submit</a>' &&
               '</div>'.
@@ -5334,6 +5421,11 @@ FORM render_html.
     DATA(lv_lidx) = sy-tabix.
     IF lv_flnd = 'No Price'.
       lv_html = lv_html && |<td id="cellLanded_{ lv_lidx }" class="comm-param-val" style="color: #dc2626;"><strong>{ lv_flnd }</strong></td>|.
+    ELSEIF lv_min_land > 0 AND lv_flnd = lv_fmt_min_land.
+      lv_html = lv_html &&
+        |<td id="cellLanded_{ lv_lidx }" class="comm-param-val" style="text-align: right; background: #bbf7d0; color: #14532d; border: 2px solid #16a34a;">| &&
+        |  <span class="rank-lowest" style="margin-right:4px;">Lowest</span><strong>&#8377;{ lv_flnd }</strong>| &&
+        |</td>|.
     ELSE.
       lv_html = lv_html && |<td id="cellLanded_{ lv_lidx }" class="comm-param-val" style="text-align: right;"><strong>&#8377;{ lv_flnd }</strong></td>|.
     ENDIF.
@@ -5381,6 +5473,20 @@ FORM render_html.
   ENDLOOP.
 
   lv_html = lv_html &&
+    '</div>' &&
+    '<div id="pqcModalBackdrop" class="pqc-modal-backdrop">' &&
+    '  <div class="pqc-modal-box">' &&
+    '    <div class="pqc-modal-hdr"><span id="pqcModalTitle">Confirm</span><span onclick="closePqcModal();" style="cursor:pointer;color:#64748b;font-size:16px;">&#10005;</span></div>' &&
+    '    <div class="pqc-modal-body">' &&
+    '      <div id="pqcModalMsg"></div>' &&
+    '      <textarea id="pqcModalInput" class="pqc-modal-input" rows="3" style="display:none;" oninput="onPqcModalInput();"></textarea>' &&
+    '      <div id="pqcModalErr" class="pqc-modal-err"></div>' &&
+    '    </div>' &&
+    '    <div class="pqc-modal-ftr">' &&
+    '      <button type="button" class="pqc-modal-btn-cancel" onclick="closePqcModal();">Cancel</button>' &&
+    '      <a id="pqcModalConfirmBtn" href="javascript:void(0)" class="pqc-modal-btn-ok" onclick="return onPqcModalConfirm(event);">Confirm</a>' &&
+    '    </div>' &&
+    '  </div>' &&
     '</div>' &&
     '<script>' &&
     |var gIsComparisonApproved = { COND string( WHEN lv_is_price_locked = abap_true THEN 'true' ELSE 'false' ) };| &&
@@ -5513,50 +5619,96 @@ FORM render_html.
     '  }' &&
     '  sendSapEvent("SAPEVENT:SET_RATE?rate=" + encodeURIComponent(val));' &&
     '}' &&
-    'function confirmApproveAll() {' &&
-    '  if (confirm("Are you sure you want to approve all pending quotation items?")) {' &&
-    '    window.location.href = "SAPEVENT:APPROVE";' &&
-    '  }' &&
+    'var gPqcModalState = { mode: "confirm", prefix: "", required: false };' &&
+    'function openPqcConfirmModal(title, msg, href, btnText, btnColor) {' &&
+    '  gPqcModalState = { mode: "confirm", prefix: href, required: false };' &&
+    '  document.getElementById("pqcModalTitle").textContent = title;' &&
+    '  document.getElementById("pqcModalMsg").textContent = msg;' &&
+    '  var inp = document.getElementById("pqcModalInput");' &&
+    '  inp.style.display = "none"; inp.value = "";' &&
+    '  var err = document.getElementById("pqcModalErr");' &&
+    '  err.style.display = "none"; err.textContent = "";' &&
+    '  var btn = document.getElementById("pqcModalConfirmBtn");' &&
+    '  btn.textContent = btnText || "Confirm";' &&
+    '  btn.style.background = btnColor || "#2563eb";' &&
+    '  btn.href = href;' &&
+    '  document.getElementById("pqcModalBackdrop").classList.add("is-open");' &&
     '  return false;' &&
+    '}' &&
+    'function openPqcPromptModal(title, msg, eventPrefix, defaultVal, isRequired, btnText, btnColor) {' &&
+    '  gPqcModalState = { mode: "prompt", prefix: eventPrefix, required: !!isRequired };' &&
+    '  document.getElementById("pqcModalTitle").textContent = title;' &&
+    '  document.getElementById("pqcModalMsg").textContent = msg;' &&
+    '  var inp = document.getElementById("pqcModalInput");' &&
+    '  inp.style.display = "block"; inp.value = defaultVal || "";' &&
+    '  var err = document.getElementById("pqcModalErr");' &&
+    '  err.style.display = "none"; err.textContent = "";' &&
+    '  var btn = document.getElementById("pqcModalConfirmBtn");' &&
+    '  btn.textContent = btnText || "Submit";' &&
+    '  btn.style.background = btnColor || "#2563eb";' &&
+    '  btn.href = eventPrefix + encodeURIComponent((defaultVal || "").trim());' &&
+    '  document.getElementById("pqcModalBackdrop").classList.add("is-open");' &&
+    '  setTimeout(function() { inp.focus(); }, 50);' &&
+    '  return false;' &&
+    '}' &&
+    'function onPqcModalInput() {' &&
+    '  if (gPqcModalState.mode !== "prompt") return;' &&
+    '  var val = document.getElementById("pqcModalInput").value.trim();' &&
+    '  document.getElementById("pqcModalConfirmBtn").href = gPqcModalState.prefix + encodeURIComponent(val);' &&
+    '  if (val) { document.getElementById("pqcModalErr").style.display = "none"; }' &&
+    '}' &&
+    'function onPqcModalConfirm(e) {' &&
+    '  if (gPqcModalState.mode === "prompt") {' &&
+    '    var val = document.getElementById("pqcModalInput").value.trim();' &&
+    '    if (gPqcModalState.required && !val) {' &&
+    '      var err = document.getElementById("pqcModalErr");' &&
+    '      err.textContent = "Rejection reason cannot be empty!";' &&
+    '      err.style.display = "block";' &&
+    '      document.getElementById("pqcModalInput").focus();' &&
+    '      if (e && e.preventDefault) e.preventDefault();' &&
+    '      return false;' &&
+    '    }' &&
+    '    document.getElementById("pqcModalConfirmBtn").href = gPqcModalState.prefix + encodeURIComponent(val);' &&
+    '  }' &&
+    '  closePqcModal();' &&
+    '  return true;' &&
+    '}' &&
+    'function closePqcModal() {' &&
+    '  document.getElementById("pqcModalBackdrop").classList.remove("is-open");' &&
+    '}' &&
+    'function confirmCreatePo() {' &&
+    '  return openPqcConfirmModal("Create Purchase Orders", "Proceed to create Purchase Orders for approved items?", "SAPEVENT:CREATE_PO", "Create PO", "#2563eb");' &&
+    '}' &&
+    'function confirmCreatePoSingle(item) {' &&
+    '  return openPqcConfirmModal("Create Purchase Order", "Create PO for Item " + item + "?", "SAPEVENT:CREATE_PO_SINGLE?item=" + encodeURIComponent(item), "Create PO", "#2563eb");' &&
+    '}' &&
+    'function confirmSubmitApproval() {' &&
+    '  return openPqcConfirmModal("Send for Approval", "Submit items to HOD for approval?", "SAPEVENT:SUBMIT_APPROVAL", "Send for Approval", "#f59e0b");' &&
+    '}' &&
+    'function confirmSubmitSingle(item, isResend) {' &&
+    '  var msg = isResend ? ("Resend Item " + item + " for approval?") : ("Submit Item " + item + " for approval?");' &&
+    '  return openPqcConfirmModal("Submit Item " + item, msg, "SAPEVENT:SUBMIT_SINGLE?item=" + encodeURIComponent(item), isResend ? "Resend" : "Submit", "#f59e0b");' &&
+    '}' &&
+    'function confirmApproveAll() {' &&
+    '  return openPqcConfirmModal("Approve All Items", "Are you sure you want to approve all pending quotation items?", "SAPEVENT:APPROVE", "Approve All", "#059669");' &&
     '}' &&
     'function confirmApproveItem(item) {' &&
-    '  if (confirm("Approve quotation selection for Item " + item + "?")) {' &&
-    '    window.location.href = "SAPEVENT:APPROVE_ITEM?item=" + encodeURIComponent(item);' &&
-    '  }' &&
-    '  return false;' &&
+    '  return openPqcConfirmModal("Approve Item " + item, "Approve quotation selection for Item " + item + "?", "SAPEVENT:APPROVE_ITEM?item=" + encodeURIComponent(item), "Approve", "#059669");' &&
     '}' &&
     'function promptRejectAll() {' &&
-    '  var rem = prompt("Enter mandatory rejection reason for all quotation items:", "");' &&
-    '  if (rem === null) return false;' &&
-    '  rem = rem.trim();' &&
-    '  if (!rem) {' &&
-    '    alert("Rejection reason cannot be empty!");' &&
-    '    return false;' &&
-    '  }' &&
-    '  window.location.href = "SAPEVENT:REJECT?remark=" + encodeURIComponent(rem);' &&
-    '  return false;' &&
+    '  return openPqcPromptModal("Reject All Items", "Enter mandatory rejection reason for all quotation items:", "SAPEVENT:REJECT?remark=", "", true, "Reject All", "#dc2626");' &&
     '}' &&
     'function promptRejectItem(item) {' &&
-    '  var rem = prompt("Enter mandatory rejection reason for Item " + item + ":", "");' &&
-    '  if (rem === null) return false;' &&
-    '  rem = rem.trim();' &&
-    '  if (!rem) {' &&
-    '    alert("Rejection reason cannot be empty!");' &&
-    '    return false;' &&
-    '  }' &&
-    '  window.location.href = "SAPEVENT:REJECT_ITEM?item=" + encodeURIComponent(item) + "&remark=" + encodeURIComponent(rem);' &&
-    '  return false;' &&
+    '  return openPqcPromptModal("Reject Item " + item, "Enter mandatory rejection reason for Item " + item + ":", "SAPEVENT:REJECT_ITEM?item=" + encodeURIComponent(item) + "&remark=", "", true, "Reject", "#dc2626");' &&
     '}' &&
     'function promptEditRemark(item, curVal) {' &&
     '  if (gIsComparisonApproved) {' &&
-    '    alert("Quotation comparison is approved. All change options are disabled.");' &&
     '    return false;' &&
     '  }' &&
-    '  var rem = prompt("Enter justification / reason for selecting non-L1 quotation for Item " + item + ":", curVal || "");' &&
-    '  if (rem === null) return false;' &&
-    '  rem = rem.trim();' &&
-    '  window.location.href = "SAPEVENT:EDIT_REMARK?item=" + encodeURIComponent(item) + "&remark=" + encodeURIComponent(rem);' &&
-    '  return false;' &&
+    '  return openPqcPromptModal("Edit Justification Remark",' &&
+    ' "Enter justification / reason for selecting non-L1 quotation for Item " + item + ":",' &&
+    ' "SAPEVENT:EDIT_REMARK?item=" + encodeURIComponent(item) + "&remark=",' &&
+    ' curVal || "", false, "Save Remark", "#2563eb");' &&
     '}' &&
     '</script>' &&
     '</body></html>'.
@@ -5595,6 +5747,7 @@ FORM handle_html_action USING pv_action  TYPE any
 
   lv_action = pv_action.
   lv_data   = pv_getdata.
+  gv_from_html_action = abap_true.
 
   CASE lv_action.
 
@@ -6012,7 +6165,9 @@ FORM handle_html_action USING pv_action  TYPE any
       COMMIT WORK.
       PERFORM send_decision_notification USING gv_submi 'X' 'Approved by HOD'.
       PERFORM init_approval_status.
-      MESSAGE |Quotation comparison approved by HOD ({ gv_hod_name }). Sent back to creator for PO creation.| TYPE 'S'.
+      gv_html_banner_type = 'S'.
+      gv_html_banner_msg  = |Quotation comparison approved by HOD ({ gv_hod_name }). Sent back to creator for PO creation.|.
+      MESSAGE gv_html_banner_msg TYPE 'S'.
       PERFORM render_html.
 
     WHEN 'APPROVE_ITEM'.
@@ -6066,7 +6221,9 @@ FORM handle_html_action USING pv_action  TYPE any
         COMMIT WORK.
         PERFORM send_decision_notification USING gv_submi 'X' 'Approved by HOD'.
         PERFORM init_approval_status.
-        MESSAGE |Item { lv_ebelp } approved by HOD ({ gv_hod_name }). Sent back to creator for PO creation.| TYPE 'S'.
+        gv_html_banner_type = 'S'.
+        gv_html_banner_msg  = |Item { lv_ebelp } approved by HOD ({ gv_hod_name }). Sent back to creator for PO creation.|.
+        MESSAGE gv_html_banner_msg TYPE 'S'.
         PERFORM render_html.
       ENDIF.
 
@@ -6287,6 +6444,15 @@ FORM handle_html_action USING pv_action  TYPE any
       PERFORM render_html.
       MESSAGE 'Quotation comparison data refreshed successfully.' TYPE 'S'.
 
+    WHEN 'ADD_SUPPLIER'.
+      IF gv_is_approver = abap_true.
+        MESSAGE 'Only creator/requester can add a new supplier quotation.' TYPE 'I'.
+        RETURN.
+      ENDIF.
+      PERFORM add_supplier_rfq.
+      PERFORM get_data.
+      PERFORM render_html.
+
     WHEN 'SET_RATE'.
       DATA: lv_is_appr_rate TYPE abap_bool VALUE abap_false,
             lv_open_rate_po TYPE i VALUE 0.
@@ -6318,6 +6484,8 @@ FORM handle_html_action USING pv_action  TYPE any
 
   ENDCASE.
 
+  CLEAR gv_from_html_action.
+
 ENDFORM.
 
 *&---------------------------------------------------------------------*
@@ -6336,6 +6504,9 @@ FORM parse_query_param USING pv_query TYPE string
   LOOP AT lt_parts INTO lv_pair.
     SPLIT lv_pair AT '=' INTO lv_k lv_v.
     IF to_lower( lv_k ) = to_lower( pv_key ).
+      IF lv_v CS '%'.
+        lv_v = cl_http_utility=>unescape_url( escaped = lv_v ).
+      ENDIF.
       pv_val = lv_v.
       EXIT.
     ENDIF.
@@ -6494,18 +6665,20 @@ ENDFORM.
 *&---------------------------------------------------------------------*
 FORM init_approval_status.
 
-  " Auto-sync ZMM_T_023: If DIPAK exists as approver, ensure DRATHOD is also registered in DB
-  DATA: lt_d_sync TYPE STANDARD TABLE OF zmm_t_023.
-  SELECT * FROM zmm_t_023 WHERE zuser = 'DIPAK' INTO TABLE @lt_d_sync.
-  IF sy-subrc = 0 AND lt_d_sync IS NOT INITIAL.
-    DATA: lv_dr_cnt TYPE i VALUE 0.
-    SELECT COUNT(*) FROM zmm_t_023 WHERE zuser = 'DRATHOD' INTO @lv_dr_cnt.
-    IF lv_dr_cnt = 0.
-      LOOP AT lt_d_sync ASSIGNING FIELD-SYMBOL(<ls_ds>).
-        <ls_ds>-zuser = 'DRATHOD'.
-        MODIFY zmm_t_023 FROM @<ls_ds>.
-      ENDLOOP.
-      COMMIT WORK.
+  " Auto-sync ZMM_T_023 only when DRATHOD logs in
+  IF sy-uname = 'DRATHOD'.
+    DATA: lt_d_sync TYPE STANDARD TABLE OF zmm_t_023.
+    SELECT * FROM zmm_t_023 WHERE zuser = 'DIPAK' INTO TABLE @lt_d_sync.
+    IF sy-subrc = 0 AND lt_d_sync IS NOT INITIAL.
+      DATA: lv_dr_cnt TYPE i VALUE 0.
+      SELECT COUNT(*) FROM zmm_t_023 WHERE zuser = 'DRATHOD' INTO @lv_dr_cnt.
+      IF lv_dr_cnt = 0.
+        LOOP AT lt_d_sync ASSIGNING FIELD-SYMBOL(<ls_ds>).
+          <ls_ds>-zuser = 'DRATHOD'.
+          MODIFY zmm_t_023 FROM @<ls_ds>.
+        ENDLOOP.
+        COMMIT WORK.
+      ENDIF.
     ENDIF.
   ENDIF.
 
@@ -7102,7 +7275,9 @@ FORM get_default_open_collective USING    pv_user  TYPE sy-uname
       FROM ekko
       WHERE bstyp = 'A'
         AND submi <> @space
-      INTO TABLE @lt_submis.
+      ORDER BY aedat DESCENDING, submi DESCENDING
+      INTO TABLE @lt_submis
+      UP TO 50 ROWS.
   ENDIF.
 
   IF lt_submis IS INITIAL.
@@ -8026,5 +8201,159 @@ FORM send_decision_notification USING pv_submi  TYPE any
         EXCEPTIONS
           OTHERS         = 0.
   ENDTRY.
+
+ENDFORM.
+
+*&---------------------------------------------------------------------*
+*& Form add_supplier_rfq
+*&---------------------------------------------------------------------*
+FORM add_supplier_rfq.
+
+  IF gt_hdr IS INITIAL OR gt_item_ref IS INITIAL.
+    MESSAGE 'No base RFQ items found to copy.' TYPE 'W'.
+    RETURN.
+  ENDIF.
+
+  " Block when comparison is In Approval, Approved, or All POs Done
+  DATA: lv_open_cnt TYPE i VALUE 0.
+  LOOP AT gt_item_ref TRANSPORTING NO FIELDS WHERE po_number IS INITIAL.
+    lv_open_cnt = lv_open_cnt + 1.
+  ENDLOOP.
+  IF lv_open_cnt = 0.
+    MESSAGE 'Purchase Order already created for all items. Cannot add new supplier.' TYPE 'W'.
+    RETURN.
+  ENDIF.
+  IF gv_pend_items_cnt > 0 OR ( gv_appr_items_cnt > 0 AND gv_rej_items_cnt = 0 ).
+    MESSAGE 'Quotation comparison is in approval / approved. Cannot add new supplier.' TYPE 'W'.
+    RETURN.
+  ENDIF.
+
+  " Prompt user for Supplier (LIFNR) with standard SAP F4 search help
+  DATA: lt_fields TYPE STANDARD TABLE OF sval,
+        lv_rc     TYPE c LENGTH 1.
+  APPEND VALUE #(
+    tabname   = 'EKKO'
+    fieldname = 'LIFNR'
+    fieldtext = 'New Supplier'
+    field_obl = 'X'
+  ) TO lt_fields.
+
+  CALL FUNCTION 'POPUP_GET_VALUES'
+    EXPORTING
+      popup_title     = |Add Supplier to Collective { gv_submi }|
+    IMPORTING
+      returncode      = lv_rc
+    TABLES
+      fields          = lt_fields
+    EXCEPTIONS
+      error_in_fields = 1
+      OTHERS          = 2.
+
+  IF sy-subrc <> 0 OR lv_rc = 'A'.
+    RETURN.
+  ENDIF.
+
+  READ TABLE lt_fields INTO DATA(ls_fld) INDEX 1.
+  IF sy-subrc <> 0 OR ls_fld-value IS INITIAL.
+    RETURN.
+  ENDIF.
+
+  DATA: lv_new_lifnr TYPE ekko-lifnr.
+  lv_new_lifnr = ls_fld-value.
+  CONDENSE lv_new_lifnr NO-GAPS.
+  CALL FUNCTION 'CONVERSION_EXIT_ALPHA_INPUT'
+    EXPORTING
+      input  = lv_new_lifnr
+    IMPORTING
+      output = lv_new_lifnr.
+
+  " Validate supplier exists in LFA1
+  DATA: lv_v_name TYPE lfa1-name1.
+  SELECT SINGLE name1 FROM lfa1 INTO @lv_v_name WHERE lifnr = @lv_new_lifnr.
+  IF sy-subrc <> 0.
+    MESSAGE |Supplier { lv_new_lifnr ALPHA = OUT } not found in vendor master.| TYPE 'E'.
+    RETURN.
+  ENDIF.
+
+  " Check if supplier already has an RFQ in this collective
+  READ TABLE gt_hdr INTO DATA(ls_dup_hdr) WITH KEY lifnr = lv_new_lifnr.
+  IF sy-subrc = 0.
+    MESSAGE |Supplier { lv_v_name } already has RFQ { ls_dup_hdr-ebeln } in this collective.| TYPE 'I'.
+    RETURN.
+  ENDIF.
+
+  " Read base RFQ header from first RFQ in collective
+  DATA: lv_base_ebeln TYPE ekko-ebeln,
+        lv_bsart      TYPE ekko-bsart,
+        lv_spras      TYPE ekko-spras,
+        lv_ekorg      TYPE ekko-ekorg,
+        lv_ekgrp      TYPE ekko-ekgrp,
+        lv_angdt      TYPE ekko-angdt.
+  lv_base_ebeln = gt_hdr[ 1 ]-ebeln.
+  SELECT SINGLE bsart, spras, ekorg, ekgrp, angdt
+    FROM ekko
+    WHERE ebeln = @lv_base_ebeln
+    INTO ( @lv_bsart, @lv_spras, @lv_ekorg, @lv_ekgrp, @lv_angdt ).
+  IF lv_bsart IS INITIAL. lv_bsart = 'AN'. ENDIF.
+  IF lv_spras IS INITIAL. lv_spras = sy-langu. ENDIF.
+  IF lv_angdt < sy-datum. lv_angdt = sy-datum + 15. ENDIF.
+
+  DATA: lv_anfdt_c TYPE c LENGTH 10,
+        lv_angdt_c TYPE c LENGTH 10,
+        lv_eeind_c TYPE c LENGTH 10.
+  WRITE sy-datum TO lv_anfdt_c.
+  WRITE lv_angdt TO lv_angdt_c.
+  DATA(lv_def_eeind) = sy-datum + 7.
+  WRITE lv_def_eeind TO lv_eeind_c.
+
+  " Build BDC for ME41 (Create RFQ with same Collective Number & Items)
+  DATA: lt_bdc    TYPE STANDARD TABLE OF bdcdata,
+        lt_bdcmsg TYPE STANDARD TABLE OF bdcmsgcoll.
+
+  " Screen 0300: Initial Screen
+  APPEND VALUE #( program = 'SAPMM06E' dynpro = '0300' dynbegin = 'X' ) TO lt_bdc.
+  APPEND VALUE #( fnam = 'RM06E-ASART' fval = lv_bsart ) TO lt_bdc.
+  APPEND VALUE #( fnam = 'EKKO-SPRAS'  fval = lv_spras ) TO lt_bdc.
+  APPEND VALUE #( fnam = 'RM06E-ANFDT' fval = lv_anfdt_c ) TO lt_bdc.
+  APPEND VALUE #( fnam = 'EKKO-ANGDT'  fval = lv_angdt_c ) TO lt_bdc.
+  APPEND VALUE #( fnam = 'EKKO-EKORG'  fval = lv_ekorg ) TO lt_bdc.
+  APPEND VALUE #( fnam = 'EKKO-EKGRP'  fval = lv_ekgrp ) TO lt_bdc.
+  APPEND VALUE #( fnam = 'BDC_OKCODE'  fval = '/00' ) TO lt_bdc.
+
+  " Screen 0320: Item Overview
+  APPEND VALUE #( program = 'SAPMM06E' dynpro = '0320' dynbegin = 'X' ) TO lt_bdc.
+  DATA: lv_row_i TYPE i VALUE 0.
+  LOOP AT gt_item_ref INTO DATA(ls_b_item).
+    lv_row_i = lv_row_i + 1.
+    IF lv_row_i > 10.
+      EXIT.
+    ENDIF.
+    DATA(lv_idx_s) = |{ lv_row_i WIDTH = 2 PAD = '0' }|.
+    DATA(lv_mat_out) = |{ ls_b_item-matnr ALPHA = OUT }|.
+    DATA(lv_qty_c) = |{ ls_b_item-menge DECIMALS = 2 }|.
+    CONDENSE lv_qty_c NO-GAPS.
+
+    APPEND VALUE #( fnam = |EKPO-EMATN({ lv_idx_s })|  fval = lv_mat_out ) TO lt_bdc.
+    APPEND VALUE #( fnam = |RM06E-ANMNG({ lv_idx_s })| fval = lv_qty_c ) TO lt_bdc.
+    APPEND VALUE #( fnam = |EKPO-MEINS({ lv_idx_s })|  fval = ls_b_item-meins ) TO lt_bdc.
+    APPEND VALUE #( fnam = |RM06E-EEIND({ lv_idx_s })| fval = lv_eeind_c ) TO lt_bdc.
+    APPEND VALUE #( fnam = |EKPO-WERKS({ lv_idx_s })|  fval = ls_b_item-werks ) TO lt_bdc.
+  ENDLOOP.
+  APPEND VALUE #( fnam = 'BDC_OKCODE' fval = 'KOPF' ) TO lt_bdc.
+
+  " Screen 0301: Header Details (Set Collective Number)
+  APPEND VALUE #( program = 'SAPMM06E' dynpro = '0301' dynbegin = 'X' ) TO lt_bdc.
+  APPEND VALUE #( fnam = 'EKKO-SUBMI' fval = gv_submi ) TO lt_bdc.
+  APPEND VALUE #( fnam = 'BDC_OKCODE' fval = 'LS' ) TO lt_bdc.
+
+  " Screen 0140: Vendor Address (Set Vendor & Save)
+  APPEND VALUE #( program = 'SAPMM06E' dynpro = '0140' dynbegin = 'X' ) TO lt_bdc.
+  APPEND VALUE #( fnam = 'EKKO-LIFNR' fval = lv_new_lifnr ) TO lt_bdc.
+  APPEND VALUE #( fnam = 'BDC_OKCODE' fval = 'BU' ) TO lt_bdc.
+
+  CALL TRANSACTION 'ME41' USING lt_bdc MODE 'E' UPDATE 'S' MESSAGES INTO lt_bdcmsg.
+  IF sy-subrc = 0.
+    MESSAGE |New RFQ created for supplier { lv_v_name } under Collective { gv_submi }.| TYPE 'S'.
+  ENDIF.
 
 ENDFORM.

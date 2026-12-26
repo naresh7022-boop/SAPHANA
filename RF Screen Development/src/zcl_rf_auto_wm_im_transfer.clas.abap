@@ -178,6 +178,15 @@ private section.
         iv_matnr   TYPE matnr
       RETURNING
         VALUE(rt_serials) TYPE tt_sernr.
+
+    METHODS get_serials_from_su_table
+      IMPORTING
+        iv_lgnum          TYPE lgnum
+        iv_matnr          TYPE matnr
+        iv_lenum          TYPE lenum
+        iv_lgort          TYPE lgort_d
+      RETURNING
+        VALUE(rt_serials) TYPE tt_sernr.
 ENDCLASS.
 
 
@@ -812,6 +821,15 @@ CLASS ZCL_RF_AUTO_WM_IM_TRANSFER IMPLEMENTATION.
           WHERE lenum = @ls_vekp-exidv OR lenum = @lv_pad20.
       ENDIF.
 
+      IF es_hu_info-serials IS INITIAL AND es_hu_info-lenum IS NOT INITIAL.
+        es_hu_info-serials = me->get_serials_from_su_table(
+          iv_lgnum = ls_lqua-lgnum
+          iv_matnr = es_hu_info-matnr
+          iv_lenum = es_hu_info-lenum
+          iv_lgort = es_hu_info-lgort
+        ).
+      ENDIF.
+
       IF ls_lqua-lgtyp(1) = '9'.
         APPEND VALUE #(
           type       = 'E'
@@ -891,13 +909,14 @@ CLASS ZCL_RF_AUTO_WM_IM_TRANSFER IMPLEMENTATION.
         AND ( lenum = @lv_pad20
            OR lenum = @lv_scan_raw
            OR lenum = @lv_scan_strip )
+        AND verme > 0
         AND skzua = @space
-        AND skzue = @space
-        AND einme = @space.
+        AND skzue = @space.
 
     IF sy-subrc = 0 AND lt_lqua_su IS NOT INITIAL.
-      " Storage Unit found in Warehouse! Verify Material
-      READ TABLE lt_lqua_su INTO DATA(ls_lqua_su) WITH KEY matnr = iv_matnr.
+      " Storage Unit found in Warehouse! Verify Material, Plant, SLoc, and Batch
+      DATA: ls_lqua_su TYPE lqua.
+      READ TABLE lt_lqua_su INTO ls_lqua_su WITH KEY matnr = iv_matnr.
       IF sy-subrc <> 0.
         DATA(ls_wrong_su) = lt_lqua_su[ 1 ].
         APPEND VALUE #(
@@ -909,24 +928,34 @@ CLASS ZCL_RF_AUTO_WM_IM_TRANSFER IMPLEMENTATION.
         RETURN.
       ENDIF.
 
-      IF iv_werks IS NOT INITIAL AND ls_lqua_su-werks <> iv_werks.
-        APPEND VALUE #(
-          type    = 'E'
-          id      = 'ZRF'
-          number  = '014'
-          message = |SU Plant { ls_lqua_su-werks } <> Req Plant { iv_werks }|
-        ) TO et_return.
-        RETURN.
+      IF iv_werks IS NOT INITIAL.
+        READ TABLE lt_lqua_su INTO ls_lqua_su WITH KEY matnr = iv_matnr werks = iv_werks.
+        IF sy-subrc <> 0.
+          APPEND VALUE #(
+            type    = 'E'
+            id      = 'ZRF'
+            number  = '014'
+            message = |SU Plant { ls_lqua_su-werks } <> Req Plant { iv_werks }|
+          ) TO et_return.
+          RETURN.
+        ENDIF.
       ENDIF.
 
-      IF iv_lgort IS NOT INITIAL AND ls_lqua_su-lgort <> iv_lgort.
-        APPEND VALUE #(
-          type    = 'E'
-          id      = 'ZRF'
-          number  = '015'
-          message = |SU SLoc { ls_lqua_su-lgort } <> Req SLoc { iv_lgort }|
-        ) TO et_return.
-        RETURN.
+      IF iv_lgort IS NOT INITIAL.
+        IF iv_werks IS NOT INITIAL.
+          READ TABLE lt_lqua_su INTO ls_lqua_su WITH KEY matnr = iv_matnr werks = iv_werks lgort = iv_lgort.
+        ELSE.
+          READ TABLE lt_lqua_su INTO ls_lqua_su WITH KEY matnr = iv_matnr lgort = iv_lgort.
+        ENDIF.
+        IF sy-subrc <> 0.
+          APPEND VALUE #(
+            type    = 'E'
+            id      = 'ZRF'
+            number  = '015'
+            message = |SU SLoc { ls_lqua_su-lgort } <> Req SLoc { iv_lgort }|
+          ) TO et_return.
+          RETURN.
+        ENDIF.
       ENDIF.
 
       IF iv_charg IS NOT INITIAL AND ls_lqua_su-charg <> iv_charg.
@@ -988,10 +1017,20 @@ CLASS ZCL_RF_AUTO_WM_IM_TRANSFER IMPLEMENTATION.
       IF sy-subrc = 0.
         es_hu_info-venum   = lv_su_venum.
         es_hu_info-exidv   = COND #( WHEN lv_su_exidv IS NOT INITIAL THEN lv_su_exidv ELSE ls_lqua_su-lenum ).
-        es_hu_info-serials = me->get_serial_numbers_for_hu( iv_venum = lv_su_venum iv_matnr = iv_matnr ).
       ELSE.
         es_hu_info-exidv   = ls_lqua_su-lenum.
         es_hu_info-venum   = space.
+      ENDIF.
+
+      " Get mapped Serial Number from custom table ZSU_SERIAL_DNR matching Warehouse, Material, SU, and SLoc
+      es_hu_info-serials = me->get_serials_from_su_table(
+        iv_lgnum = ls_lqua_su-lgnum
+        iv_matnr = ls_lqua_su-matnr
+        iv_lenum = ls_lqua_su-lenum
+        iv_lgort = ls_lqua_su-lgort
+      ).
+      IF es_hu_info-serials IS INITIAL AND lv_su_venum IS NOT INITIAL.
+        es_hu_info-serials = me->get_serial_numbers_for_hu( iv_venum = lv_su_venum iv_matnr = iv_matnr ).
       ENDIF.
 
       es_hu_info-lenum        = ls_lqua_su-lenum.
@@ -1015,6 +1054,16 @@ CLASS ZCL_RF_AUTO_WM_IM_TRANSFER IMPLEMENTATION.
         SELECT SINGLE labst FROM mard INTO @es_hu_info-im_avail_qty
           WHERE matnr = @ls_lqua_su-matnr AND werks = @ls_lqua_su-werks
             AND lgort = @ls_lqua_su-lgort.
+      ENDIF.
+
+      IF es_hu_info-im_avail_qty <= 0.
+        APPEND VALUE #(
+          type       = 'E'
+          id         = 'ZRF'
+          number     = '020'
+          message    = |IM unrestricted stock ({ es_hu_info-im_avail_qty }) is zero|
+        ) TO et_return.
+        RETURN.
       ENDIF.
 
       SELECT SINGLE maktx
@@ -1144,6 +1193,12 @@ CLASS ZCL_RF_AUTO_WM_IM_TRANSFER IMPLEMENTATION.
           SELECT SINGLE venum, exidv FROM vekp
             INTO (@es_hu_info-venum, @DATA(lv_linked_exidv2))
             WHERE exidv = @ls_best_bquant-lenum.
+          es_hu_info-serials = me->get_serials_from_su_table(
+            iv_lgnum = ls_best_bquant-lgnum
+            iv_matnr = iv_matnr
+            iv_lenum = ls_best_bquant-lenum
+            iv_lgort = iv_lgort
+          ).
         ENDIF.
       ELSE.
         SELECT SINGLE meins FROM mara INTO @es_hu_info-meins WHERE matnr = @iv_matnr.
@@ -1180,6 +1235,25 @@ CLASS ZCL_RF_AUTO_WM_IM_TRANSFER IMPLEMENTATION.
       INTO TABLE @rt_serials
       WHERE ser06~venum = @iv_venum
         AND objk~matnr  = @iv_matnr.
+  ENDMETHOD.
+
+  METHOD get_serials_from_su_table.
+    " Reads mapped serial number from custom table ZSU_SERIAL_DNR
+    " matching Warehouse (LGNUM), Material (MATNR), SU (LENUM), and Storage Location (LGORT)
+    CLEAR rt_serials.
+    CHECK iv_lgnum IS NOT INITIAL
+      AND iv_matnr IS NOT INITIAL
+      AND iv_lenum IS NOT INITIAL
+      AND iv_lgort IS NOT INITIAL.
+
+    SELECT sernr
+      FROM zsu_serial_dnr
+      INTO TABLE @rt_serials
+      WHERE lgnum = @iv_lgnum
+        AND lenum = @iv_lenum
+        AND matnr = @iv_matnr
+        AND lgort = @iv_lgort
+        AND sernr <> @space.
   ENDMETHOD.
 
   METHOD execute_single_step_posting.
@@ -1449,8 +1523,18 @@ CLASS ZCL_RF_AUTO_WM_IM_TRANSFER IMPLEMENTATION.
 
       " Populate Serial Numbers into BAPI table
       IF is_item-is_serialized = abap_true.
-        IF is_hu_info-serials IS NOT INITIAL.
-          LOOP AT is_hu_info-serials INTO DATA(lv_sernr).
+        DATA(lt_post_serials) = is_hu_info-serials.
+        IF lt_post_serials IS INITIAL AND is_hu_info-lenum IS NOT INITIAL.
+          lt_post_serials = me->get_serials_from_su_table(
+            iv_lgnum = is_header-lgnum
+            iv_matnr = is_hu_info-matnr
+            iv_lenum = is_hu_info-lenum
+            iv_lgort = is_hu_info-lgort
+          ).
+        ENDIF.
+
+        IF lt_post_serials IS NOT INITIAL.
+          LOOP AT lt_post_serials INTO DATA(lv_sernr).
             CLEAR ls_gm_serial.
             ls_gm_serial-matdoc_itm = 1.
             ls_gm_serial-serialno   = lv_sernr.
@@ -1519,12 +1603,13 @@ CLASS ZCL_RF_AUTO_WM_IM_TRANSFER IMPLEMENTATION.
     " -------------------------------------------------------------
     " STEP B: LE-WM Transfer Order Creation & Auto-Confirmation
     " -------------------------------------------------------------
-    DATA: lv_tanum    TYPE tanum,
-          lt_trite    TYPE l03b_trite_t,
-          ls_trite    TYPE l03b_trite,
-          lt_ltak     TYPE TABLE OF ltak_vb,
-          lt_ltap     TYPE TABLE OF ltap_vb,
-          lv_wm_subrc TYPE sysubrc.
+    DATA: lv_tanum      TYPE tanum,
+          lt_trite      TYPE l03b_trite_t,
+          ls_trite      TYPE l03b_trite,
+          lt_ltak       TYPE TABLE OF ltak_vb,
+          lt_ltap       TYPE TABLE OF ltap_vb,
+          lv_wm_subrc   TYPE sysubrc,
+          lv_wm_err_msg TYPE string.
 
     " Determine Destination Storage Type & Bin based on Receiving SLoc Putaway Strategy
     DATA: lv_final_dest_lgtyp TYPE lgtyp,
@@ -1566,24 +1651,57 @@ CLASS ZCL_RF_AUTO_WM_IM_TRANSFER IMPLEMENTATION.
     SELECT SINGLE ubnum FROM lubu INTO @lv_pcn_ubnum
       WHERE mblnr = @lv_mblnr AND mjahr = @lv_mjahr.
     IF sy-subrc = 0 AND lv_pcn_ubnum IS NOT INITIAL.
+      DATA: lt_lubqu TYPE TABLE OF lubqu,
+            ls_lubqu TYPE lubqu.
+      CLEAR lt_lubqu.
+      IF is_hu_info-lqnum IS NOT INITIAL.
+        CLEAR ls_lubqu.
+        ls_lubqu-lqnum = is_hu_info-lqnum.
+        ls_lubqu-menge = lv_post_qty.
+        ls_lubqu-squit = 'X'.
+        APPEND ls_lubqu TO lt_lubqu.
+      ENDIF.
+
       CALL FUNCTION 'L_TO_CREATE_POSTING_CHANGE'
         EXPORTING
           i_lgnum       = is_header-lgnum
           i_ubnum       = lv_pcn_ubnum
           i_squit       = 'X'
           i_commit_work = 'X'
+          i_bname       = sy-uname
+        IMPORTING
+          e_tanum       = lv_tanum
         TABLES
+          t_lubqu       = lt_lubqu
           t_ltak        = lt_ltak
           t_ltap_vb     = lt_ltap
         EXCEPTIONS
-          OTHERS        = 1.
-      IF sy-subrc = 0 AND lt_ltak IS NOT INITIAL.
-        lv_tanum = lt_ltak[ 1 ]-tanum.
+          error_message = 1
+          OTHERS        = 2.
+      lv_wm_subrc = sy-subrc.
+      IF lv_wm_subrc = 0.
+        IF lv_tanum IS INITIAL AND lt_ltak IS NOT INITIAL.
+          lv_tanum = lt_ltak[ 1 ]-tanum.
+        ENDIF.
+      ELSE.
+        MESSAGE ID sy-msgid TYPE sy-msgty NUMBER sy-msgno
+          WITH sy-msgv1 sy-msgv2 sy-msgv3 sy-msgv4
+          INTO lv_wm_err_msg.
       ENDIF.
     ENDIF.
 
     " 2. Priority 2: Create TO via Transfer Requirement (TR)
-    IF lv_tanum IS INITIAL AND lv_tr_for_to IS NOT INITIAL.
+    "    Only run if no PCN was created (PCN failure must roll back IM, never bypass PCN)
+    IF lv_tanum IS INITIAL AND lv_pcn_ubnum IS INITIAL AND lv_tr_for_to IS NOT INITIAL.
+      DATA: lv_tr_nltyp TYPE lgtyp,
+            lv_tr_nlpla TYPE lgpla.
+      IF lv_migo_tr IS NOT INITIAL.
+        SELECT SINGLE nltyp, nlpla FROM ltbk
+          INTO (@lv_tr_nltyp, @lv_tr_nlpla)
+          WHERE lgnum = @is_header-lgnum
+            AND tbnum = @lv_migo_tr.
+      ENDIF.
+
       CLEAR lt_trite.
       CLEAR ls_trite.
       ls_trite-tbpos = COND #( WHEN lv_migo_tr IS NOT INITIAL THEN 1
@@ -1595,8 +1713,8 @@ CLASS ZCL_RF_AUTO_WM_IM_TRANSFER IMPLEMENTATION.
       ls_trite-vltyp = is_hu_info-lgtyp.
       ls_trite-vlpla = is_hu_info-lgpla.
       ls_trite-vlenr = is_hu_info-lenum.
-      ls_trite-nltyp = lv_final_dest_lgtyp.
-      ls_trite-nlpla = lv_final_dest_lgpla.
+      ls_trite-nltyp = COND #( WHEN lv_tr_nltyp IS NOT INITIAL THEN lv_tr_nltyp ELSE lv_final_dest_lgtyp ).
+      ls_trite-nlpla = COND #( WHEN lv_tr_nlpla IS NOT INITIAL THEN lv_tr_nlpla ELSE lv_final_dest_lgpla ).
       APPEND ls_trite TO lt_trite.
 
       CALL FUNCTION 'L_TO_CREATE_TR'
@@ -1604,7 +1722,7 @@ CLASS ZCL_RF_AUTO_WM_IM_TRANSFER IMPLEMENTATION.
           i_lgnum          = is_header-lgnum
           i_tbnum          = lv_tr_for_to
           it_trite         = lt_trite
-          i_squit          = ' '
+          i_squit          = 'X'
           i_commit_work    = 'X'
           i_bname          = sy-uname
         IMPORTING
@@ -1614,10 +1732,10 @@ CLASS ZCL_RF_AUTO_WM_IM_TRANSFER IMPLEMENTATION.
           t_ltap_vb        = lt_ltap
         EXCEPTIONS
           foreign_lock     = 1
-          qm_check         = 2
-          tr_not_found     = 3
-          tr_closed        = 4
-          conversion_error = 5
+          qm_relevant      = 2
+          tr_completed     = 3
+          tr_wrong         = 4
+          no_to_created    = 5
           error_message    = 6
           OTHERS           = 7.
       lv_wm_subrc = sy-subrc.
@@ -1626,25 +1744,34 @@ CLASS ZCL_RF_AUTO_WM_IM_TRANSFER IMPLEMENTATION.
           lv_tanum = lt_ltak[ 1 ]-tanum.
         ENDIF.
 
-        " Confirm the TO immediately to balance interim storage and update LX02
-        DATA: lt_ltap_conf TYPE TABLE OF ltap_conf.
-        CLEAR lt_ltap_conf.
-        CALL FUNCTION 'L_TO_CONFIRM'
-          EXPORTING
-            i_lgnum       = is_header-lgnum
-            i_tanum       = lv_tanum
-            i_squit       = 'X'
-            i_commit_work = 'X'
-          TABLES
-            t_ltap_conf   = lt_ltap_conf
-          EXCEPTIONS
-            to_confirmed  = 1
-            OTHERS        = 2.
+        " Ensure TO is confirmed in background if not already confirmed by i_squit = 'X'
+        SELECT SINGLE kquit FROM ltak INTO @DATA(lv_chk_kquit)
+          WHERE lgnum = @is_header-lgnum AND tanum = @lv_tanum.
+        IF sy-subrc = 0 AND lv_chk_kquit <> 'X'.
+          DATA: lt_ltap_conf TYPE TABLE OF ltap_conf.
+          CLEAR lt_ltap_conf.
+          CALL FUNCTION 'L_TO_CONFIRM'
+            EXPORTING
+              i_lgnum       = is_header-lgnum
+              i_tanum       = lv_tanum
+              i_squit       = 'X'
+              i_commit_work = 'X'
+            TABLES
+              t_ltap_conf   = lt_ltap_conf
+            EXCEPTIONS
+              to_confirmed  = 1
+              OTHERS        = 2.
+        ENDIF.
+      ELSE.
+        MESSAGE ID sy-msgid TYPE sy-msgty NUMBER sy-msgno
+          WITH sy-msgv1 sy-msgv2 sy-msgv3 sy-msgv4
+          INTO lv_wm_err_msg.
       ENDIF.
     ENDIF.
 
-    " 3. Priority 3: Storage Unit Move (L_TO_CREATE_MOVE_SU) if SU is intact
-    IF lv_tanum IS INITIAL AND is_hu_info-lenum IS NOT INITIAL.
+    " 3. Priority 3: Storage Unit Move (only for pure WM transfers without IM PCN/MIGO TR)
+    IF lv_tanum IS INITIAL AND lv_pcn_ubnum IS INITIAL AND lv_migo_tr IS INITIAL
+       AND is_hu_info-lenum IS NOT INITIAL.
       CALL FUNCTION 'L_TO_CREATE_MOVE_SU'
         EXPORTING
           i_lenum       = is_hu_info-lenum
@@ -1659,11 +1786,13 @@ CLASS ZCL_RF_AUTO_WM_IM_TRANSFER IMPLEMENTATION.
           t_ltak        = lt_ltak
           t_ltap_vb     = lt_ltap
         EXCEPTIONS
-          OTHERS        = 1.
+          error_message = 1
+          OTHERS        = 2.
+      lv_wm_subrc = sy-subrc.
     ENDIF.
 
-    " 4. Priority 4: Direct single TO creation (L_TO_CREATE_SINGLE)
-    IF lv_tanum IS INITIAL.
+    " 4. Priority 4: Direct single TO creation (only for pure WM transfers without IM PCN/MIGO TR)
+    IF lv_tanum IS INITIAL AND lv_pcn_ubnum IS INITIAL AND lv_migo_tr IS INITIAL.
       DATA: lv_bwlvs_use TYPE bwlvs VALUE '999'.
       IF is_header-bwart IS NOT INITIAL.
         SELECT SINGLE bwlvs FROM t333 INTO @DATA(lv_t333_chk)
@@ -1728,12 +1857,15 @@ CLASS ZCL_RF_AUTO_WM_IM_TRANSFER IMPLEMENTATION.
           EXPORTING
             wait = 'X'.
 
-        rs_result-rf_message = |WM TO Failed (rc={ lv_wm_subrc }). IM { lv_mblnr } Reversed.|.
+        rs_result-rf_message = COND #(
+          WHEN lv_wm_err_msg IS NOT INITIAL THEN |{ lv_wm_err_msg }|
+          ELSE |WM TO Failed (rc={ lv_wm_subrc }). IM { lv_mblnr } Reversed.|
+        ).
         me->log_application_message(
           iv_doc_num = is_header-doc_num
           iv_exidv   = is_hu_info-exidv
           iv_msgty   = 'E'
-          iv_text    = |WM TO Failed (rc={ lv_wm_subrc }). MIGO { lv_mblnr } reversed automatically.|
+          iv_text    = |WM TO Failed (rc={ lv_wm_subrc }): { lv_wm_err_msg }. MIGO { lv_mblnr } reversed.|
           it_return  = lt_cancel_return
         ).
       ELSE.
@@ -1935,12 +2067,12 @@ CLASS ZCL_RF_AUTO_WM_IM_TRANSFER IMPLEMENTATION.
         WHERE rsnum = @lv_rsnum_lead AND rspos = @lv_rspos_lead.
       IF sy-subrc = 0.
         " Standard BAPI_GOODSMVT_CREATE already updates RESB-ENMNG via update task.
-        " Only ensure Final Issue indicator KZEAR is set to 'X' to clear the reservation.
+        " Only set Final Issue indicator KZEAR = 'X' when reservation item is fully issued.
         IF lv_enmng >= lv_bdmng OR lv_curr_kzear = 'X'.
           lv_is_res_closed = abap_true.
+          UPDATE resb SET kzear = 'X'
+            WHERE rsnum = @lv_rsnum_lead AND rspos = @lv_rspos_lead.
         ENDIF.
-        UPDATE resb SET kzear = 'X'
-          WHERE rsnum = @lv_rsnum_lead AND rspos = @lv_rspos_lead.
       ENDIF.
     ENDIF.
 
@@ -2035,12 +2167,14 @@ CLASS ZCL_RF_AUTO_WM_IM_TRANSFER IMPLEMENTATION.
           AND tbnum = @ls_tr-tbnum
           AND tbpos = @ls_tr-tbpos.
 
-      CLEAR ls_cancel_ltbc.
-      ls_cancel_ltbc-lgnum = ls_tr-lgnum.
-      ls_cancel_ltbc-tbnum = ls_tr-tbnum.
-      ls_cancel_ltbc-tbpos = ls_tr-tbpos.
-      ls_cancel_ltbc-elikz = 'X'.
-      APPEND ls_cancel_ltbc TO lt_cancel_ltbc.
+      IF lv_elikz = 'X'.
+        CLEAR ls_cancel_ltbc.
+        ls_cancel_ltbc-lgnum = ls_tr-lgnum.
+        ls_cancel_ltbc-tbnum = ls_tr-tbnum.
+        ls_cancel_ltbc-tbpos = ls_tr-tbpos.
+        ls_cancel_ltbc-elikz = 'X'.
+        APPEND ls_cancel_ltbc TO lt_cancel_ltbc.
+      ENDIF.
 
       APPEND ls_tr-tbnum TO lt_distinct_tbnum.
     ENDLOOP.

@@ -10,26 +10,26 @@
   <script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
   <style>
     :root {
-      --primary: #10b981;
-      --primary-hover: #059669;
-      --primary-glow: rgba(16, 185, 129, 0.25);
-      --bg: #090d16;
-      --bg-card: rgba(15, 23, 42, 0.85);
-      --bg-card-hover: rgba(30, 41, 59, 0.95);
-      --border: rgba(148, 163, 184, 0.15);
-      --border-highlight: rgba(16, 185, 129, 0.45);
-      --text: #f8fafc;
-      --text-muted: #94a3b8;
-      --text-dim: #64748b;
-      --accent-blue: #0ea5e9;
-      --accent-purple: #8b5cf6;
-      --accent-amber: #f59e0b;
-      --font-main: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-      --font-mono: 'JetBrains Mono', monospace;
+      --primary: #0064d9;
+      --primary-hover: #0053b8;
+      --primary-glow: rgba(0, 100, 217, 0.18);
+      --bg: #f5f6f7;
+      --bg-card: #ffffff;
+      --bg-card-hover: #ffffff;
+      --border: #d9e0e6;
+      --border-highlight: #0064d9;
+      --text: #1d2d3e;
+      --text-muted: #556b82;
+      --text-dim: #6a7d91;
+      --accent-blue: #0070f2;
+      --accent-purple: #5d36ff;
+      --accent-amber: #188918;
+      --font-main: '72', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      --font-mono: 'JetBrains Mono', ui-monospace, monospace;
       --radius-sm: 8px;
       --radius-md: 12px;
-      --radius-lg: 16px;
-      --transition: all 0.22s cubic-bezier(0.4, 0, 0.2, 1);
+      --radius-lg: 14px;
+      --transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
     }
 
     * {
@@ -47,44 +47,22 @@
       display: flex;
       flex-direction: column;
       position: relative;
-      background-image: 
-        radial-gradient(at 0% 0%, rgba(16, 185, 129, 0.12) 0px, transparent 50%),
-        radial-gradient(at 100% 100%, rgba(14, 165, 233, 0.1) 0px, transparent 50%);
-      background-attachment: fixed;
     }
 
-    /* Ambient Background Glow */
-    .ambient-glow {
-      position: fixed;
-      width: 500px;
-      height: 500px;
-      border-radius: 50%;
-      pointer-events: none;
-      z-index: 0;
-      filter: blur(120px);
-      opacity: 0.35;
-      animation: pulse 8s ease-in-out infinite alternate;
-    }
-    .glow-1 { top: -100px; left: 10%; background: #10b981; }
-    .glow-2 { bottom: -100px; right: 10%; background: #0ea5e9; }
+    .ambient-glow { display: none; }
 
-    @keyframes pulse {
-      0% { transform: scale(1) translate(0, 0); opacity: 0.25; }
-      100% { transform: scale(1.15) translate(20px, -20px); opacity: 0.45; }
-    }
-
-    /* Header */
+    /* Header (SAP Fiori Shell Bar) */
     header {
       position: sticky;
       top: 0;
       z-index: 50;
-      background: rgba(9, 13, 22, 0.85);
-      backdrop-filter: blur(16px);
+      background: #ffffff;
       border-bottom: 1px solid var(--border);
-      padding: 1rem 2rem;
+      padding: 0.75rem 2rem;
       display: flex;
       align-items: center;
       justify-content: space-between;
+      box-shadow: 0 1px 4px rgba(34, 53, 72, 0.06);
     }
 
     .brand {
@@ -94,26 +72,27 @@
     }
 
     .brand-icon {
-      width: 42px;
-      height: 42px;
-      background: linear-gradient(135deg, #10b981 0%, #0ea5e9 100%);
+      width: 40px;
+      height: 40px;
+      background: linear-gradient(135deg, #0070f2 0%, #0040b0 100%);
       border-radius: var(--radius-sm);
       display: flex;
       align-items: center;
       justify-content: center;
-      box-shadow: 0 4px 16px var(--primary-glow);
+      box-shadow: 0 2px 8px var(--primary-glow);
     }
 
     .brand-icon svg {
-      width: 24px;
-      height: 24px;
+      width: 22px;
+      height: 22px;
       color: #fff;
     }
 
     .brand-text h1 {
-      font-size: 1.15rem;
+      font-size: 1.1rem;
       font-weight: 700;
-      letter-spacing: -0.02em;
+      letter-spacing: -0.01em;
+      color: var(--text);
     }
 
     .brand-text p {
@@ -126,26 +105,19 @@
       align-items: center;
       gap: 0.45rem;
       padding: 0.35rem 0.85rem;
-      background: rgba(16, 185, 129, 0.12);
-      border: 1px solid rgba(16, 185, 129, 0.3);
+      background: #f5fae5;
+      border: 1px solid #b5e0b5;
       border-radius: 9999px;
       font-size: 0.78rem;
       font-weight: 600;
-      color: #34d399;
+      color: #188918;
     }
 
     .status-dot {
       width: 8px;
       height: 8px;
       border-radius: 50%;
-      background-color: #10b981;
-      box-shadow: 0 0 10px #10b981;
-      animation: blink 2s infinite;
-    }
-
-    @keyframes blink {
-      0%, 100% { opacity: 1; }
-      50% { opacity: 0.4; }
+      background-color: #188918;
     }
 
     /* Container */
@@ -168,29 +140,27 @@
       align-items: center;
       gap: 0.4rem;
       padding: 0.35rem 1rem;
-      background: rgba(16, 185, 129, 0.1);
-      border: 1px solid rgba(16, 185, 129, 0.25);
+      background: #ebf5ff;
+      border: 1px solid #b5d8ff;
       border-radius: 9999px;
       font-size: 0.8rem;
       font-weight: 600;
-      color: #34d399;
+      color: #0064d9;
       margin-bottom: 1rem;
       text-transform: uppercase;
       letter-spacing: 0.05em;
     }
 
     .hero h2 {
-      font-size: 2.3rem;
-      font-weight: 800;
-      letter-spacing: -0.03em;
+      font-size: 2.1rem;
+      font-weight: 700;
+      letter-spacing: -0.02em;
       margin-bottom: 0.75rem;
-      background: linear-gradient(135deg, #fff 30%, #94a3b8 100%);
-      -webkit-background-clip: text;
-      -webkit-text-fill-color: transparent;
+      color: var(--text);
     }
 
     .hero p {
-      font-size: 1.05rem;
+      font-size: 1rem;
       color: var(--text-muted);
       max-width: 680px;
       margin: 0 auto;
@@ -199,29 +169,28 @@
     /* Mode Grid */
     .launch-grid {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
-      gap: 1.5rem;
+      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      gap: 1.25rem;
       margin-bottom: 2.5rem;
     }
 
     .card {
       background: var(--bg-card);
-      border: 1px solid var(--border);
+      border: 1px solid #e7ecf0;
       border-radius: var(--radius-lg);
-      padding: 1.75rem;
+      padding: 1.5rem;
       transition: var(--transition);
       display: flex;
       flex-direction: column;
-      backdrop-filter: blur(12px);
+      box-shadow: 0 0 2px rgba(34, 53, 72, 0.12), 0 2px 8px rgba(34, 53, 72, 0.06);
       position: relative;
       overflow: hidden;
     }
 
     .card:hover {
-      background: var(--bg-card-hover);
       border-color: var(--border-highlight);
-      transform: translateY(-4px);
-      box-shadow: 0 12px 30px rgba(0, 0, 0, 0.4);
+      transform: translateY(-2px);
+      box-shadow: 0 6px 20px rgba(34, 53, 72, 0.12);
     }
 
     .card-badge {
@@ -231,38 +200,38 @@
       font-size: 0.7rem;
       font-weight: 700;
       padding: 0.2rem 0.6rem;
-      border-radius: 4px;
+      border-radius: 6px;
       text-transform: uppercase;
     }
 
-    .badge-primary { background: rgba(16, 185, 129, 0.2); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.4); }
-    .badge-blue { background: rgba(14, 165, 233, 0.2); color: #38bdf8; border: 1px solid rgba(14, 165, 233, 0.4); }
-    .badge-purple { background: rgba(139, 92, 246, 0.2); color: #c084fc; border: 1px solid rgba(139, 92, 246, 0.4); }
+    .badge-primary { background: #ebf5ff; color: #0064d9; border: 1px solid #b5d8ff; }
+    .badge-blue { background: #f5fae5; color: #188918; border: 1px solid #b5e0b5; }
+    .badge-purple { background: #f3efff; color: #5d36ff; border: 1px solid #d5c8ff; }
 
     .card-icon {
-      width: 48px;
-      height: 48px;
+      width: 44px;
+      height: 44px;
       border-radius: var(--radius-md);
       display: flex;
       align-items: center;
       justify-content: center;
-      margin-bottom: 1.25rem;
+      margin-bottom: 1rem;
     }
 
-    .icon-emerald { background: rgba(16, 185, 129, 0.15); color: #34d399; }
-    .icon-cyan { background: rgba(14, 165, 233, 0.15); color: #38bdf8; }
-    .icon-violet { background: rgba(139, 92, 246, 0.15); color: #c084fc; }
+    .icon-emerald { background: #ebf5ff; color: #0064d9; }
+    .icon-cyan { background: #f5fae5; color: #188918; }
+    .icon-violet { background: #f3efff; color: #5d36ff; }
 
     .card h3 {
-      font-size: 1.25rem;
+      font-size: 1.15rem;
       font-weight: 700;
       margin-bottom: 0.4rem;
     }
 
     .card p {
-      font-size: 0.88rem;
+      font-size: 0.86rem;
       color: var(--text-muted);
-      margin-bottom: 1.25rem;
+      margin-bottom: 1.15rem;
       flex: 1;
     }
 
@@ -270,10 +239,11 @@
       display: flex;
       flex-direction: column;
       gap: 0.4rem;
-      background: rgba(0, 0, 0, 0.35);
+      background: #f7f9fb;
+      border: 1px solid #e7ecf0;
       border-radius: var(--radius-sm);
       padding: 0.75rem;
-      margin-bottom: 1.25rem;
+      margin-bottom: 1.15rem;
       font-family: var(--font-mono);
       font-size: 0.78rem;
     }
@@ -284,14 +254,14 @@
     }
 
     .meta-label { color: var(--text-dim); }
-    .meta-val { color: #f1f5f9; font-weight: 500; }
+    .meta-val { color: var(--text); font-weight: 600; }
 
     .btn {
       display: inline-flex;
       align-items: center;
       justify-content: center;
       gap: 0.5rem;
-      padding: 0.75rem 1.25rem;
+      padding: 0.7rem 1.2rem;
       border-radius: var(--radius-sm);
       font-size: 0.9rem;
       font-weight: 600;
@@ -303,39 +273,37 @@
 
     .btn-primary {
       background: var(--primary);
-      color: #042f2e;
-      box-shadow: 0 4px 14px var(--primary-glow);
+      color: #ffffff;
     }
     .btn-primary:hover {
       background: var(--primary-hover);
-      color: #fff;
-      transform: translateY(-1px);
+      color: #ffffff;
     }
 
     .btn-secondary {
-      background: rgba(255, 255, 255, 0.08);
+      background: #ffffff;
       color: var(--text);
-      border: 1px solid var(--border);
+      border: 1px solid #bcc5ce;
     }
     .btn-secondary:hover {
-      background: rgba(255, 255, 255, 0.15);
-      border-color: rgba(255, 255, 255, 0.3);
+      background: #f0f3f6;
+      border-color: #89919a;
     }
 
     /* Interactive Builder & QR Section */
     .builder-section {
       background: var(--bg-card);
-      border: 1px solid var(--border);
+      border: 1px solid #e7ecf0;
       border-radius: var(--radius-lg);
-      padding: 2rem;
+      padding: 1.75rem;
       margin-bottom: 2.5rem;
-      backdrop-filter: blur(12px);
+      box-shadow: 0 0 2px rgba(34, 53, 72, 0.12), 0 2px 8px rgba(34, 53, 72, 0.06);
     }
 
     .section-title {
-      font-size: 1.35rem;
+      font-size: 1.25rem;
       font-weight: 700;
-      margin-bottom: 0.5rem;
+      margin-bottom: 0.4rem;
       display: flex;
       align-items: center;
       gap: 0.6rem;
@@ -382,11 +350,11 @@
     }
 
     input, select {
-      background: rgba(0, 0, 0, 0.4);
-      border: 1px solid var(--border);
+      background: #ffffff;
+      border: 1px solid #89919a;
       border-radius: var(--radius-sm);
-      padding: 0.65rem 0.85rem;
-      color: #fff;
+      padding: 0.6rem 0.8rem;
+      color: var(--text);
       font-family: var(--font-mono);
       font-size: 0.88rem;
       outline: none;
@@ -395,13 +363,13 @@
 
     input:focus, select:focus {
       border-color: var(--primary);
-      box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.2);
+      box-shadow: 0 0 0 2px rgba(0, 100, 217, 0.18);
     }
 
     /* Live Output Box */
     .url-output-box {
       margin-top: 1.25rem;
-      background: rgba(0, 0, 0, 0.5);
+      background: #f7f9fb;
       border: 1px solid var(--border);
       border-radius: var(--radius-sm);
       padding: 1rem;
@@ -412,7 +380,7 @@
 
     .url-label {
       font-size: 0.75rem;
-      font-weight: 600;
+      font-weight: 700;
       color: var(--text-dim);
       text-transform: uppercase;
       letter-spacing: 0.05em;
@@ -420,14 +388,14 @@
 
     .url-text {
       font-family: var(--font-mono);
-      font-size: 0.85rem;
-      color: #34d399;
+      font-size: 0.84rem;
+      color: #0064d9;
       word-break: break-all;
       line-height: 1.4;
-      background: rgba(0, 0, 0, 0.3);
+      background: #ffffff;
       padding: 0.65rem;
-      border-radius: 4px;
-      border: 1px dashed rgba(16, 185, 129, 0.3);
+      border-radius: 6px;
+      border: 1px dashed #8bbef7;
     }
 
     .action-row {
@@ -437,7 +405,7 @@
 
     /* QR Code Display Card */
     .qr-card {
-      background: rgba(0, 0, 0, 0.45);
+      background: #f7f9fb;
       border: 1px solid var(--border);
       border-radius: var(--radius-md);
       padding: 1.5rem;
@@ -464,16 +432,16 @@
     }
 
     .qr-desc strong {
-      color: #34d399;
+      color: #0064d9;
     }
 
     /* Instructions & Troubleshooting Table */
     .doc-section {
       background: var(--bg-card);
-      border: 1px solid var(--border);
+      border: 1px solid #e7ecf0;
       border-radius: var(--radius-lg);
-      padding: 2rem;
-      backdrop-filter: blur(12px);
+      padding: 1.75rem;
+      box-shadow: 0 0 2px rgba(34, 53, 72, 0.12), 0 2px 8px rgba(34, 53, 72, 0.06);
     }
 
     table {
@@ -490,9 +458,9 @@
     }
 
     th {
-      background: rgba(0, 0, 0, 0.3);
+      background: #f7f9fb;
       color: var(--text-muted);
-      font-weight: 600;
+      font-weight: 700;
       text-transform: uppercase;
       font-size: 0.75rem;
       letter-spacing: 0.05em;
@@ -500,10 +468,10 @@
 
     td code {
       font-family: var(--font-mono);
-      background: rgba(255, 255, 255, 0.08);
+      background: #ebf5ff;
       padding: 0.2rem 0.4rem;
       border-radius: 4px;
-      color: #34d399;
+      color: #0064d9;
       font-size: 0.8rem;
     }
 
@@ -512,13 +480,13 @@
       position: fixed;
       bottom: 2rem;
       right: 2rem;
-      background: #10b981;
-      color: #042f2e;
+      background: #188918;
+      color: #ffffff;
       padding: 0.75rem 1.5rem;
       border-radius: var(--radius-sm);
       font-weight: 700;
       font-size: 0.88rem;
-      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.2);
       display: flex;
       align-items: center;
       gap: 0.5rem;
@@ -539,7 +507,7 @@
       text-align: center;
       font-size: 0.82rem;
       color: var(--text-dim);
-      background: rgba(9, 13, 22, 0.75);
+      background: #ffffff;
     }
   </style>
 </head>
@@ -576,49 +544,72 @@
 
     <!-- Quick Access Modes -->
     <div class="launch-grid">
+      <!-- Card 0: Native SAP Fiori Horizon Web UI -->
+      <div class="card" style="border-color:#8bbef7;">
+        <span class="card-badge badge-primary">Fiori Web UI</span>
+        <div class="card-icon icon-emerald">
+          <svg width="24" height="24" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 18h.01M7 21h10a2 2 0 002-2V5a2 2 0 00-2-2H7a2 2 0 00-2 2v14a2 2 0 002 2z" />
+          </svg>
+        </div>
+        <h3>Fiori Web UI &bull; ZRF01</h3>
+        <p>Native SAP Fiori Horizon responsive Web UI served directly from SAP ICF for SU/HU scanning and auto TO confirm.</p>
+        <div class="card-meta">
+          <div class="meta-row"><span class="meta-label">Endpoint:</span><span class="meta-val">/sap/bc/zrf01</span></div>
+          <div class="meta-row"><span class="meta-label">Client:</span><span class="meta-val">220 (DS4)</span></div>
+          <div class="meta-row"><span class="meta-label">Theme:</span><span class="meta-val">SAP Fiori Horizon</span></div>
+        </div>
+        <a id="btn-launch-fiori-ui" href="https://172.27.100.32:44300/sap/bc/zrf01?sap-client=220" target="_blank" class="btn btn-primary">
+          <svg width="18" height="18" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14" />
+          </svg>
+          Open ZRF01 Fiori Web UI
+        </a>
+      </div>
+
       <!-- Card 1: Primary Transaction ZRF_RESWM -->
       <div class="card">
-        <span class="card-badge badge-primary">Primary</span>
-        <div class="card-icon icon-emerald">
+        <span class="card-badge badge-blue">WebGUI Fiori</span>
+        <div class="card-icon icon-cyan">
           <svg width="24" height="24" fill="none" viewBox="0 0 24 24" stroke="currentColor">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9.75 17L9 20l-1 1h8l-1-1-.75-3M3 13h18M5 17h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" />
           </svg>
         </div>
-        <h3>Direct WebGUI &bull; ZRF_RESWM</h3>
-        <p>Full-screen browser version of the RF transfer scanner with dynpro rendering and keyboard barcode entry.</p>
+        <h3>Fiori WebGUI &bull; ZRF_RESWM</h3>
+        <p>Full-screen SAP WebGUI transaction rendered with the SAP Fiori Horizon (<code>sap_horizon</code>) theme.</p>
         <div class="card-meta">
           <div class="meta-row"><span class="meta-label">Transaction:</span><span class="meta-val">ZRF_RESWM</span></div>
           <div class="meta-row"><span class="meta-label">Client:</span><span class="meta-val">220 (DS4)</span></div>
-          <div class="meta-row"><span class="meta-label">Initial Screen:</span><span class="meta-val">0100 (Selection)</span></div>
+          <div class="meta-row"><span class="meta-label">Theme:</span><span class="meta-val">sap_horizon</span></div>
         </div>
-        <a id="btn-launch-reswm" href="https://172.27.100.32:44300/sap/bc/gui/sap/its/webgui?sap-client=220&~transaction=ZRF_RESWM" target="_blank" class="btn btn-primary">
+        <a id="btn-launch-reswm" href="https://172.27.100.32:44300/sap/bc/gui/sap/its/webgui?sap-client=220&~transaction=ZRF_RESWM&sap-theme=sap_horizon" target="_blank" class="btn btn-primary" style="background:#188918;">
           <svg width="18" height="18" fill="none" viewBox="0 0 24 24" stroke="currentColor">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14" />
           </svg>
-          Open ZRF_RESWM
+          Open ZRF_RESWM (Fiori)
         </a>
       </div>
 
       <!-- Card 2: Short Code ZRF01 -->
       <div class="card">
-        <span class="card-badge badge-blue">Mobile Gun</span>
-        <div class="card-icon icon-cyan">
+        <span class="card-badge badge-primary">Mobile Gun</span>
+        <div class="card-icon icon-emerald">
           <svg width="24" height="24" fill="none" viewBox="0 0 24 24" stroke="currentColor">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 18h.01M8 21h8a2 2 0 002-2V5a2 2 0 00-2-2H8a2 2 0 00-2 2v14a2 2 0 002 2z" />
           </svg>
         </div>
-        <h3>Short Code &bull; ZRF01</h3>
-        <p>Quick alphanumeric short transaction optimized for small-screen RF gun keypads and handheld barcode scanners.</p>
+        <h3>Short Code &bull; ZRF01 (WebGUI)</h3>
+        <p>Quick short transaction in Fiori Horizon WebGUI for RF gun keypads and handheld barcode scanners.</p>
         <div class="card-meta">
           <div class="meta-row"><span class="meta-label">Transaction:</span><span class="meta-val">ZRF01</span></div>
           <div class="meta-row"><span class="meta-label">Client:</span><span class="meta-val">220 (DS4)</span></div>
-          <div class="meta-row"><span class="meta-label">GUI Profile:</span><span class="meta-val">S_WEBGUI Enabled</span></div>
+          <div class="meta-row"><span class="meta-label">Theme:</span><span class="meta-val">sap_horizon</span></div>
         </div>
-        <a id="btn-launch-rf01" href="https://172.27.100.32:44300/sap/bc/gui/sap/its/webgui?sap-client=220&~transaction=ZRF01" target="_blank" class="btn btn-primary" style="background:#0ea5e9; color:#082f49;">
+        <a id="btn-launch-rf01" href="https://172.27.100.32:44300/sap/bc/gui/sap/its/webgui?sap-client=220&~transaction=ZRF01&sap-theme=sap_horizon" target="_blank" class="btn btn-primary">
           <svg width="18" height="18" fill="none" viewBox="0 0 24 24" stroke="currentColor">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14" />
           </svg>
-          Open ZRF01 Mobile
+          Open ZRF01 WebGUI
         </a>
       </div>
 
@@ -637,7 +628,7 @@
           <div class="meta-row"><span class="meta-label">Action:</span><span class="meta-val">manage</span></div>
           <div class="meta-row"><span class="meta-label">Intent:</span><span class="meta-val">#RFTransfer-manage</span></div>
         </div>
-        <a id="btn-launch-flp" href="https://172.27.100.32:44300/sap/bc/ui5_ui5/ui2/ushell/shells/abap/FioriLaunchpad.html?sap-client=220#RFTransfer-manage" target="_blank" class="btn btn-primary" style="background:#8b5cf6; color:#2e1065;">
+        <a id="btn-launch-flp" href="https://172.27.100.32:44300/sap/bc/ui5_ui5/ui2/ushell/shells/abap/FioriLaunchpad.html?sap-client=220#RFTransfer-manage" target="_blank" class="btn btn-primary" style="background:#5d36ff; color:#ffffff;">
           <svg width="18" height="18" fill="none" viewBox="0 0 24 24" stroke="currentColor">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14" />
           </svg>
@@ -661,10 +652,11 @@
         <div>
           <div class="form-grid">
             <div class="form-group">
-              <label for="input-tcode">Transaction Code</label>
+              <label for="input-tcode">UI Mode / Transaction</label>
               <select id="input-tcode" onchange="updateGeneratedUrl()">
-                <option value="ZRF_RESWM">ZRF_RESWM (Full)</option>
-                <option value="ZRF01">ZRF01 (Short Code)</option>
+                <option value="FIORI_UI">Fiori Web UI (/sap/bc/zrf01)</option>
+                <option value="ZRF01">ZRF01 WebGUI (Fiori Theme)</option>
+                <option value="ZRF_RESWM">ZRF_RESWM WebGUI (Fiori Theme)</option>
               </select>
             </div>
 
@@ -804,8 +796,7 @@
     let qrInstance = null;
 
     function buildUrl() {
-      const baseUrl = "https://172.27.100.32:44300/sap/bc/gui/sap/its/webgui";
-      const tcode = document.getElementById("input-tcode").value;
+      const mode = document.getElementById("input-tcode").value;
       const client = document.getElementById("input-client").value.trim() || "220";
       const user = document.getElementById("input-user").value.trim();
       const lgnum = document.getElementById("input-lgnum").value.trim();
@@ -813,9 +804,18 @@
       const docNum = document.getElementById("input-docnum").value.trim();
       const skipScr = document.getElementById("chk-skip-scr").checked;
 
-      let tx = tcode;
+      if (mode === "FIORI_UI") {
+        let fUrl = `https://172.27.100.32:44300/sap/bc/zrf01?sap-client=${encodeURIComponent(client)}`;
+        if (lgnum) fUrl += `&wh=${encodeURIComponent(lgnum.toUpperCase())}`;
+        if (docType) fUrl += `&type=${encodeURIComponent(docType)}`;
+        if (docNum) fUrl += `&doc=${encodeURIComponent(docNum)}`;
+        return fUrl;
+      }
+
+      const baseUrl = "https://172.27.100.32:44300/sap/bc/gui/sap/its/webgui";
+      let tx = mode;
       if (skipScr && (lgnum || docNum)) {
-        tx = "*" + tcode;
+        tx = "*" + mode;
       }
 
       let params = [];
@@ -832,7 +832,7 @@
         txString += " " + params.join(";");
       }
 
-      let finalUrl = `${baseUrl}?sap-client=${client}`;
+      let finalUrl = `${baseUrl}?sap-client=${client}&sap-theme=sap_horizon`;
       if (user) {
         finalUrl += `&sap-user=${encodeURIComponent(user)}`;
       }
